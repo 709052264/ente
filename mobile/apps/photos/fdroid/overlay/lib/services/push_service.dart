@@ -8,4 +8,10 @@ class PushService {
   Future<void> init({BackgroundPushHandler? onBackgroundPush}) async {}
 
   static bool shouldSync(Object message) => false;
+
+  // The real implementation is iOS + internal-user only; F-Droid has no push.
+  static bool get canRefreshPushRegistration => false;
+
+  Future<bool> refreshPushRegistration() async => false;
 }
+
