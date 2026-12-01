@@ -1,8 +1,15 @@
-name: Build Ente Locker (arm64) - independent
+name: Build Ente Locker (arm64)
 
 on:
   workflow_dispatch:
     inputs:
+      flavor:
+        description: "Android flavor (fdroid = no Play install-referrer; independent = official GitHub build)"
+        type: choice
+        default: fdroid
+        options:
+          - fdroid
+          - independent
       publish_release:
         description: "Publish the signed APK as a GitHub Release"
         type: boolean
@@ -21,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      FLAVOR: independent
+      FLAVOR: ${{ inputs.flavor }}
     defaults:
       run:
         working-directory: mobile/apps/locker
@@ -79,8 +86,19 @@ jobs:
       - name: Install Flutter
         uses: ./.github/actions/setup-flutter
 
+      - name: Install ripgrep (needed by the F-Droid prepare script)
+        if: inputs.flavor == 'fdroid'
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+
       - name: Free runner disk space
         run: sudo rm -rf /usr/share/dotnet
+
+      # Official script (forwards to packages/install_source): removes the Play install
+      # referrer dependency and sources. It only touches mobile/packages/install_source/android,
+      # so it does not overlap with the service-token patch. Must run once, before the build.
+      - name: Prepare F-Droid source
+        if: inputs.flavor == 'fdroid'
+        run: bash scripts/prepare_fdroid_source.sh
 
       # Not --enforce-lockfile, so a changed dependency set cannot break the build
       - name: Dart dependencies
