@@ -1,4 +1,4 @@
-name: Build Ente Locker (arm64)
+name: Build Ente Locker (arm64) - F_Droid
 
 on:
   workflow_dispatch:
