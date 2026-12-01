@@ -1,0 +1,169 @@
+name: Build Ente Locker (arm64) - independent
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish the signed APK as a GitHub Release"
+        type: boolean
+        default: true
+      apply_token_patch:
+        description: "Apply the Cloudflare service-token patch at build time (untick for a vanilla baseline build)"
+        type: boolean
+        default: true
+
+# needed so `gh release create` can use the built-in GITHUB_TOKEN
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      FLAVOR: independent
+    defaults:
+      run:
+        working-directory: mobile/apps/locker
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # The fork stays identical to upstream: the patch is applied to a fresh checkout on every
+      # build. Both scripts must be in .github/patches/ (the Locker one imports the Photos one).
+      - name: Apply service-token patch
+        if: inputs.apply_token_patch
+        working-directory: .
+        run: python3 .github/patches/apply_cf_token_patch_locker.py "$GITHUB_WORKSPACE"
+
+      # Fail within a minute if the signing secrets are wrong, instead of after a long build.
+      - name: Decode keystore and validate signing secrets
+        env:
+          SIGNING_KEY_B64: ${{ secrets.SIGNING_KEY }}
+          STORE_PASS: ${{ secrets.KEY_STORE_PASSWORD }}
+          KEY_ALIAS_VALUE: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=0
+          for v in SIGNING_KEY_B64 STORE_PASS KEY_ALIAS_VALUE KEY_PASS; do
+            if [ -z "${!v}" ]; then
+              echo "::error::the repository secret behind $v is empty or missing"
+              missing=1
+            fi
+          done
+          [ "$missing" = 0 ] || exit 1
+          # Gradle needs ASCII-only passwords
+          for v in STORE_PASS KEY_PASS KEY_ALIAS_VALUE; do
+            if printf '%s' "${!v}" | LC_ALL=C grep -q '[^ -~]'; then
+              echo "::error::$v contains a non-ASCII or invisible character; retype the secret by hand"
+              exit 1
+            fi
+          done
+          # tolerate line-wrapped base64 and stray quotes / CRs from copy-paste
+          printf '%s' "$SIGNING_KEY_B64" | tr -d '\r\n" ' | base64 -d > "$RUNNER_TEMP/release.jks"
+          ls -l "$RUNNER_TEMP/release.jks"
+          keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$STORE_PASS" -alias "$KEY_ALIAS_VALUE"
+          # prove the KEY password really opens the key (keytool -list only checks the store password)
+          keytool -importkeystore \
+            -srckeystore "$RUNNER_TEMP/release.jks" -srcstorepass "$STORE_PASS" \
+            -srcalias "$KEY_ALIAS_VALUE" -srckeypass "$KEY_PASS" \
+            -destkeystore "$RUNNER_TEMP/check.p12" -deststoretype PKCS12 \
+            -deststorepass "$STORE_PASS" -destkeypass "$STORE_PASS" -noprompt
+          rm -f "$RUNNER_TEMP/check.p12"
+
+      # Official local action: installs the Flutter version pinned by the repo
+      - name: Install Flutter
+        uses: ./.github/actions/setup-flutter
+
+      - name: Free runner disk space
+        run: sudo rm -rf /usr/share/dotnet
+
+      # Not --enforce-lockfile, so a changed dependency set cannot break the build
+      - name: Dart dependencies
+        run: flutter pub get
+
+      - name: Generate Rust bindings
+        working-directory: rust
+        run: cargo codegen frb locker
+
+      - name: Build release APK (arm64 only)
+        env:
+          SIGNING_KEY_PATH: ${{ runner.temp }}/release.jks
+          SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.KEY_STORE_PASSWORD }}
+        run: >
+          flutter build apk --release
+          --flavor "$FLAVOR"
+          --target-platform android-arm64
+          --dart-define=cronetHttpNoPlay=true
+          -t lib/main.dart
+
+      - name: Locate, verify and rename APK
+        id: apk
+        run: |
+          APK=$(find "$PWD/build" -path '*flutter-apk*' -name '*.apk' | head -n 1)
+          [ -n "$APK" ] || { echo "::error::no APK found"; exit 1; }
+          echo "Found: $APK"
+
+          APKSIGNER=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          CERTS=$("$APKSIGNER" verify --print-certs "$APK")
+          echo "$CERTS" | head -n 5
+          if echo "$CERTS" | grep -qi "Android Debug"; then
+            echo "::error::APK is signed with the debug key, refusing to continue"
+            exit 1
+          fi
+
+          echo "--- ABIs in APK ---"
+          unzip -l "$APK" | grep -o 'lib/[^/]*/' | sort -u
+          echo "--- rough Google check (0 means none found) ---"
+          echo -n "firebase: "; unzip -p "$APK" 'classes*.dex' | strings | grep -c "com/google/firebase" || true
+          echo -n "gms: "; unzip -p "$APK" 'classes*.dex' | strings | grep -c "com/google/android/gms" || true
+
+          VERSION=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/^version:[[:space:]]*//; s/\+.*//')
+          [ -n "$VERSION" ] || VERSION=unknown
+          OUT_DIR="$RUNNER_TEMP/out"
+          mkdir -p "$OUT_DIR"
+          NAME="ente-locker-${FLAVOR}-arm64-v${VERSION}-r${GITHUB_RUN_NUMBER}.apk"
+          cp "$APK" "$OUT_DIR/$NAME"
+          (cd "$OUT_DIR" && sha256sum "$NAME" > "$NAME.sha256")
+          {
+            echo "path=$OUT_DIR/$NAME"
+            echo "sha_path=$OUT_DIR/$NAME.sha256"
+            echo "name=$NAME"
+            echo "version=$VERSION"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ente-locker-${{ env.FLAVOR }}-arm64
+          path: |
+            ${{ steps.apk.outputs.path }}
+            ${{ steps.apk.outputs.sha_path }}
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: inputs.publish_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.apk.outputs.version }}
+          APK_PATH: ${{ steps.apk.outputs.path }}
+          SHA_PATH: ${{ steps.apk.outputs.sha_path }}
+        run: |
+          TAG="locker-v${VERSION}-${FLAVOR}-arm64-r${GITHUB_RUN_NUMBER}"
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          Ente Locker ${VERSION}, flavor \`${FLAVOR}\`, arm64 only.
+
+          - Built from commit ${GITHUB_SHA}
+          - Signed with this fork's own release key (not Ente's), so it cannot update (or be updated by) the official build of the same package.
+          - SHA-256 is attached as a separate file.
+          EOF
+          gh release create "$TAG" "$APK_PATH" "$SHA_PATH" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Ente Locker ${VERSION} (${FLAVOR}, arm64) build ${GITHUB_RUN_NUMBER}" \
+            --notes-file "$RUNNER_TEMP/notes.md"
