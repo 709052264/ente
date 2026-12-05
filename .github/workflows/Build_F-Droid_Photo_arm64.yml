@@ -18,6 +18,10 @@ on:
         description: "Apply the Cloudflare service-token patch at build time (untick for a vanilla baseline build)"
         type: boolean
         default: true
+      apply_ui_cleanup:
+        description: "Remove Referrals / Rate us / Merchandise / Help & support and the recovery-key banner"
+        type: boolean
+        default: true
 
 # needed so `gh release create` can use the built-in GITHUB_TOKEN
 permissions:
@@ -47,6 +51,11 @@ jobs:
         if: inputs.apply_token_patch
         working-directory: .
         run: python3 .github/patches/apply_cf_token_patch.py "$GITHUB_WORKSPACE"
+
+      - name: Apply UI cleanup patch
+        if: inputs.apply_ui_cleanup
+        working-directory: .
+        run: python3 .github/patches/apply_ui_cleanup_patch.py "$GITHUB_WORKSPACE"
 
       # Fail within a minute if the signing secrets are wrong, instead of after a 20 minute build.
       - name: Decode keystore and validate signing secrets
