@@ -1,5 +1,5 @@
 import "package:ente_components/hugeicons.dart";
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import "package:photos/service_locator.dart";
 import "package:photos/ui/common/backup_flow_helper.dart";
 import 'package:photos/ui/components/buttons/icon_button_widget.dart';
@@ -32,9 +32,11 @@ class _HomeHeaderWidgetState extends State<HomeHeaderWidget> {
             ),
           ],
         ),
-        AnimatedSwitcher(
-          duration: const Duration(milliseconds: 250),
-          child: widget.centerWidget,
+        Expanded(
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 250),
+            child: widget.centerWidget,
+          ),
         ),
         showAddAlbumAction
             ? IconButtonWidget(

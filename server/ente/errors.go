@@ -155,10 +155,22 @@ var ErrCollectionNotEmpty = ApiError{
 	Message:        "The collection is not empty",
 }
 
+var ErrCollectionNotAccessible = &ApiError{
+	Code:           "COLLECTION_NOT_ACCESSIBLE",
+	HttpStatusCode: http.StatusForbidden,
+	Message:        "Collection is not accessible",
+}
+
 var ErrFileNotFoundInAlbum = ApiError{
 	Code:           FileNotFoundInAlbum,
 	HttpStatusCode: http.StatusNotFound,
 	Message:        "File is either deleted or moved to different collection",
+}
+
+var ErrFileRemovedFromAlbum = ApiError{
+	Code:           FileNotFoundInAlbum,
+	HttpStatusCode: http.StatusGone,
+	Message:        "File is no longer in this album",
 }
 
 var ErrSessionAlreadyClaimed = ApiError{
@@ -342,6 +354,8 @@ const (
 	ActiveRecoverySession ErrorCode = "ACTIVE_RECOVERY_SESSION"
 
 	ClientUpdateRequired ErrorCode = "CLIENT_UPDATE_REQUIRED"
+
+	AuthTokenInvalid ErrorCode = "AUTH_TOKEN_INVALID"
 )
 
 type ApiError struct {

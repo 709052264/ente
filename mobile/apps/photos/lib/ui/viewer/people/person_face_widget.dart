@@ -3,8 +3,8 @@ import "dart:typed_data";
 
 import "package:ente_ui/components/loading_widget.dart";
 import "package:flutter/foundation.dart" show kDebugMode;
-import "package:flutter/material.dart";
 import "package:logging/logging.dart";
+import "package:material_ui/material_ui.dart";
 import "package:photos/core/configuration.dart";
 import "package:photos/core/event_bus.dart";
 import "package:photos/db/files_db.dart";
@@ -95,7 +95,10 @@ class _PersonFaceWidgetState extends State<PersonFaceWidget>
     _peopleChangedSubscription = Bus.instance.on<PeopleChangedEvent>().listen((
       event,
     ) {
-      if (mounted && isPerson && event.person?.remoteID == widget.personId) {
+      if (mounted &&
+          (isPerson
+              ? event.person?.remoteID == widget.personId
+              : event.type == PeopleEventType.regroupedFaces)) {
         setState(() {
           faceCropFuture = _startFaceCropLoad();
         });

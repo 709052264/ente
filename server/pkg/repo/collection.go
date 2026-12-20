@@ -171,7 +171,7 @@ pct.access_token, pct.valid_till, pct.device_limit, pct.created_at, pct.updated_
     LEFT JOIN public_collection_tokens pct
     ON (pct.collection_id = c.collection_id and pct.is_disabled=FALSE)
     WHERE c.owner_id = $1 AND c.updation_time > $2 and c.app = $3`
-	args := []interface{}{userID, updationTime, string(app)}
+	args := []any{userID, updationTime, string(app)}
 
 	if limit != nil {
 		query += " ORDER BY c.updation_time ASC LIMIT $4"
@@ -291,7 +291,7 @@ func (repo *CollectionRepository) GetCollectionsSharedWithUser(userID int64, upd
 				(collection_shares.is_deleted = FALSE AND (collection_shares.updation_time > $2 OR collections.updation_time > $2))
 				OR (collection_shares.is_deleted = TRUE AND collection_shares.updation_time > $2)
 			)`
-	args := []interface{}{userID, updationTime, string(app)}
+	args := []any{userID, updationTime, string(app)}
 	if limit != nil {
 		query += " ORDER BY effective_updation_time ASC LIMIT $4"
 		args = append(args, *limit)
@@ -839,6 +839,12 @@ func (repo *CollectionRepository) AddFiles(
 	if len(trashedOrDeletedFileIDs) > 0 {
 		return stacktrace.Propagate(&ente.ErrFileInTrash, "")
 	}
+	finishPhase = dbmetrics.Start(dbmetrics.CollectionAddFiles, "check_app")
+	err = validateCollectionFilesApp(ctx, tx, collectionID, fileIDs)
+	finishPhase(err)
+	if err != nil {
+		return stacktrace.Propagate(err, "failed to validate collection app")
+	}
 	finishPhase = dbmetrics.Start(dbmetrics.CollectionAddFiles, "upsert_memberships")
 	err = upsertCollectionFiles(ctx, tx, collectionID, collectionOwnerID, files, fileOwnerID, updationTime)
 	finishPhase(err)
@@ -913,6 +919,39 @@ func upsertCollectionFiles(
 	return stacktrace.Propagate(err, "")
 }
 
+func validateCollectionFilesApp(ctx context.Context, tx *sql.Tx, collectionID int64, fileIDs []int64) error {
+	var app ente.App
+	err := tx.QueryRowContext(ctx, `SELECT app FROM collections WHERE collection_id = $1`, collectionID).Scan(&app)
+	if errors.Is(err, sql.ErrNoRows) {
+		return stacktrace.Propagate(ente.ErrNotFound, "collection %d not found", collectionID)
+	}
+	if err != nil {
+		return stacktrace.Propagate(err, "")
+	}
+	return validateFilesForApp(ctx, tx, app, fileIDs)
+}
+
+func validateFilesForApp(ctx context.Context, tx *sql.Tx, app ente.App, fileIDs []int64) error {
+	if !app.IsValidForCollection() {
+		return stacktrace.Propagate(ente.ErrInvalidApp, "unsupported collection app %s", app)
+	}
+	if len(fileIDs) == 0 {
+		return nil
+	}
+	var hasMismatch bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+			SELECT 1 FROM files
+			WHERE file_id = ANY($1) AND COALESCE(app, $3) <> $2
+		)`, pq.Array(fileIDs), app, ente.Photos).Scan(&hasMismatch)
+	if err != nil {
+		return stacktrace.Propagate(err, "")
+	}
+	if hasMismatch {
+		return stacktrace.Propagate(ente.ErrInvalidApp, "files do not match collection app %s", app)
+	}
+	return nil
+}
+
 func (repo *CollectionRepository) RestoreFiles(ctx context.Context, userID int64, collectionID int64, newCollectionFiles []ente.CollectionFileItem) error {
 	fileIDs := make([]int64, 0, len(newCollectionFiles))
 	for _, newFile := range newCollectionFiles {
@@ -952,6 +991,10 @@ func (repo *CollectionRepository) RestoreFiles(ctx context.Context, userID int64
 			return stacktrace.Propagate(ente.ErrPermissionDenied, "restore destination is not an active owned collection")
 		}
 		return stacktrace.Propagate(err, "")
+	}
+
+	if err := validateFilesForApp(ctx, tx, app, fileIDs); err != nil {
+		return stacktrace.Propagate(err, "failed to validate restore collection app")
 	}
 
 	_, err = tx.ExecContext(ctx, `UPDATE trash SET is_restored = true
@@ -1059,6 +1102,9 @@ func (repo *CollectionRepository) MoveFiles(ctx context.Context,
 	}
 	if len(trashedOrDeletedFileIDs) > 0 {
 		return stacktrace.Propagate(&ente.ErrFileInTrash, "")
+	}
+	if err := validateCollectionFilesApp(ctx, tx, toCollectionID, fileIDs); err != nil {
+		return stacktrace.Propagate(err, "failed to validate destination collection app")
 	}
 	if err := upsertCollectionFiles(ctx, tx, toCollectionID, collectionOwner, fileItems, fileOwner, updationTime); err != nil {
 		return stacktrace.Propagate(err, "")

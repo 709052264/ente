@@ -2,8 +2,8 @@ import 'package:ente_account_settings/src/account_settings_host.dart';
 import 'package:ente_components/ente_components.dart';
 import 'package:ente_frb/accounts.dart';
 import 'package:ente_strings/ente_strings.dart';
-import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
+import 'package:material_ui/material_ui.dart';
 
 class VerifyPasswordPage extends StatefulWidget {
   const VerifyPasswordPage({super.key});
@@ -105,7 +105,10 @@ class _VerifyPasswordPageState extends State<VerifyPasswordPage> {
     FocusScope.of(context).unfocus();
     final loading = showLoadingComponent(context, context.strings.pleaseWait);
     try {
-      await _host.setupSrp(_passwordController.text);
+      await _host.session().setupSrp(
+        password: _passwordController.text,
+        keyAttributes: _host.keyAttributes,
+      );
     } on AccountsError_IncorrectPassword {
       await loading.hide();
       if (mounted) {

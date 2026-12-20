@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path"
@@ -40,15 +41,23 @@ func TestFileRegistrationBucketSwitch(t *testing.T) {
 		file      string
 		thumbnail string
 		hot       string
+		failover  bool
 	}{
 		{name: "B2 to Wasabi", file: fileBucketB2, thumbnail: fileBucketB2, hot: fileBucketWasabi},
 		{name: "Wasabi to B2", file: fileBucketWasabi, thumbnail: fileBucketWasabi, hot: fileBucketB2},
 		{name: "mixed buckets", file: fileBucketB2, thumbnail: fileBucketWasabi, hot: fileBucketWasabi},
+		{name: "B2 failover", file: fileBucketB2, thumbnail: fileBucketB2, hot: fileBucketWasabi, failover: true},
+		{name: "Wasabi failover", file: fileBucketWasabi, thumbnail: fileBucketWasabi, hot: fileBucketB2, failover: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			test := newFileBucketTest(t)
 			file := test.newFile(t, tc.file, tc.thumbnail)
-			test.switchBucket(tc.hot)
+			if tc.failover {
+				require.True(t, test.controller.S3Config.FailoverHotStorage())
+				require.Equal(t, tc.hot, test.controller.S3Config.GetHotDataCenter())
+			} else {
+				test.switchBucket(tc.hot)
+			}
 			created, err := test.controller.Create(fileBucketContext(http.MethodPost), file.OwnerID, file, "test", ente.Photos)
 			require.NoError(t, err)
 			test.assertObject(t, created.ID, ente.FILE, file.File.ObjectKey, 100, []string{tc.file})
@@ -211,9 +220,7 @@ func TestFileRegistrationConflictResetsMixedBucketReplicas(t *testing.T) {
 			}, 2*time.Second, 10*time.Millisecond)
 			test.storageMutex.Lock()
 			versionLists := make(map[string]int, len(test.versionLists))
-			for key, count := range test.versionLists {
-				versionLists[key] = count
-			}
+			maps.Copy(versionLists, test.versionLists)
 			test.storageMutex.Unlock()
 			require.Equal(t, map[string]int{
 				"/" + fileBucketB2 + "/" + file.File.ObjectKey:          1,
@@ -245,9 +252,7 @@ func TestFileRegistrationConflictPreservesStagedPartner(t *testing.T) {
 	require.True(t, reset)
 	test.storageMutex.Lock()
 	versionLists := make(map[string]int, len(test.versionLists))
-	for key, count := range test.versionLists {
-		versionLists[key] = count
-	}
+	maps.Copy(versionLists, test.versionLists)
 	test.storageMutex.Unlock()
 	require.Equal(t, map[string]int{"/" + fileBucketWasabi + "/" + file.File.ObjectKey: 1}, versionLists)
 	var unchangedThumbnailReplicas string
@@ -412,6 +417,7 @@ func newFileBucketTest(t *testing.T) *fileBucketTest {
 			},
 		},
 	}
+	viper.Set("s3.hot_storage.auto_failover", true)
 	test.switchBucket(fileBucketB2)
 	return test
 }

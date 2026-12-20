@@ -7,6 +7,7 @@ use ente_core::{
 
 use crate::{
     auth::{self, SrpSession},
+    details,
     error::{Error, Result},
     models::{
         AccountsTokenResponse, AuthResponse, CompleteSrpSetupRequest, CompleteSrpSetupResponse,
@@ -66,6 +67,21 @@ pub(crate) async fn post_srp_complete(
         .await?)
 }
 
+pub(crate) async fn post_srp_update(
+    api: &Api,
+    request: &UpdateSrpAndKeysRequest,
+) -> Result<UpdateSrpAndKeysResponse> {
+    Ok(api
+        .post("/users/srp/update")
+        .json(request)
+        .send()
+        .await?
+        .error_for_code()
+        .await?
+        .json()
+        .await?)
+}
+
 pub(crate) async fn session_validity(api: &Api) -> Result<SessionValidityResponse> {
     http::retry(|| async {
         api.get("/users/session-validity/v2")
@@ -81,6 +97,87 @@ pub(crate) async fn session_validity(api: &Api) -> Result<SessionValidityRespons
         Some(401) => Error::SessionInvalid,
         _ => error.into(),
     })
+}
+
+pub(crate) async fn setup_two_factor(api: &Api) -> Result<TwoFactorSecret> {
+    let body = serde_json::json!({});
+    Ok(api
+        .post("/users/two-factor/setup")
+        .json(&body)
+        .send()
+        .await?
+        .error_for_code()
+        .await?
+        .json()
+        .await?)
+}
+
+pub(crate) async fn enable_two_factor(api: &Api, request: &EnableTwoFactorRequest) -> Result<()> {
+    api.post("/users/two-factor/enable")
+        .json(request)
+        .send()
+        .await?
+        .error_for_code()
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn disable_two_factor(api: &Api) -> Result<()> {
+    let body = serde_json::json!({});
+    Ok(http::retry(|| async {
+        api.post("/users/two-factor/disable")
+            .json(&body)
+            .send()
+            .await?
+            .error_for_code()
+            .await?;
+        Ok(())
+    })
+    .await?)
+}
+
+pub(crate) async fn two_factor_recovery_status(
+    api: &Api,
+) -> Result<TwoFactorRecoveryStatusResponse> {
+    Ok(http::retry(|| async {
+        api.get("/users/two-factor/recovery-status")
+            .send()
+            .await?
+            .error_for_code()
+            .await?
+            .json()
+            .await
+    })
+    .await?)
+}
+
+pub(crate) async fn configure_passkey_recovery(
+    api: &Api,
+    request: &ConfigurePasskeyRecoveryRequest,
+) -> Result<()> {
+    Ok(http::retry(|| async {
+        api.post("/users/two-factor/passkeys/configure-recovery")
+            .json(request)
+            .send()
+            .await?
+            .error_for_code()
+            .await?;
+        Ok(())
+    })
+    .await?)
+}
+
+pub(crate) async fn accounts_token(api: &Api) -> Result<AccountsTokenResponse> {
+    Ok(http::retry(|| async {
+        api.get("/users/accounts-token")
+            .send()
+            .await?
+            .error_for_code()
+            .await?
+            .json()
+            .await
+    })
+    .await?)
 }
 
 pub struct AccountsClient {
@@ -128,16 +225,7 @@ impl AccountsClient {
             email: String,
         }
 
-        let details: Details = self
-            .api
-            .get("/users/details/v2")
-            .query(&[("memoryCount", false)])
-            .send()
-            .await?
-            .error_for_code()
-            .await?
-            .json()
-            .await?;
+        let details: Details = details::fetch(&self.api).await?;
         Ok(details.email)
     }
 
@@ -368,39 +456,27 @@ impl AccountsClient {
         post_srp_complete(&self.api, setup_id, srp_m1).await
     }
 
-    pub async fn update_srp_and_key_attributes(
-        &self,
-        request: &UpdateSrpAndKeysRequest,
-    ) -> Result<UpdateSrpAndKeysResponse> {
-        Ok(self
-            .api
-            .post("/users/srp/update")
-            .json(request)
-            .send()
-            .await?
-            .error_for_code()
-            .await?
-            .json()
-            .await?)
-    }
-
     pub async fn get_session_validity(&self) -> Result<SessionValidityResponse> {
         session_validity(&self.api).await
     }
 
     pub async fn logout(&self) -> Result<()> {
         let body = serde_json::json!({});
-        Ok(http::retry(|| async {
+        let response = http::retry(|| async {
             self.api
                 .post("/users/logout")
                 .json(&body)
                 .send()
                 .await?
                 .error_for_code()
-                .await?;
-            Ok(())
+                .await
         })
-        .await?)
+        .await;
+        match response {
+            Ok(_) => Ok(()),
+            Err(error) if error.status_code() == Some(401) => Ok(()),
+            Err(error) => Err(error.into()),
+        }
     }
 
     pub async fn get_two_factor_status(&self) -> Result<bool> {
@@ -419,43 +495,11 @@ impl AccountsClient {
     }
 
     pub async fn setup_two_factor(&self) -> Result<TwoFactorSecret> {
-        let body = serde_json::json!({});
-        Ok(self
-            .api
-            .post("/users/two-factor/setup")
-            .json(&body)
-            .send()
-            .await?
-            .error_for_code()
-            .await?
-            .json()
-            .await?)
-    }
-
-    pub async fn enable_two_factor(&self, request: &EnableTwoFactorRequest) -> Result<()> {
-        self.api
-            .post("/users/two-factor/enable")
-            .json(request)
-            .send()
-            .await?
-            .error_for_code()
-            .await?;
-        Ok(())
+        setup_two_factor(&self.api).await
     }
 
     pub async fn disable_two_factor(&self) -> Result<()> {
-        let body = serde_json::json!({});
-        Ok(http::retry(|| async {
-            self.api
-                .post("/users/two-factor/disable")
-                .json(&body)
-                .send()
-                .await?
-                .error_for_code()
-                .await?;
-            Ok(())
-        })
-        .await?)
+        disable_two_factor(&self.api).await
     }
 
     pub async fn set_source(&self, source: &str) -> Result<()> {
@@ -552,34 +596,7 @@ impl AccountsClient {
     }
 
     pub async fn get_two_factor_recovery_status(&self) -> Result<TwoFactorRecoveryStatusResponse> {
-        Ok(http::retry(|| async {
-            self.api
-                .get("/users/two-factor/recovery-status")
-                .send()
-                .await?
-                .error_for_code()
-                .await?
-                .json()
-                .await
-        })
-        .await?)
-    }
-
-    pub async fn configure_passkey_recovery(
-        &self,
-        request: &ConfigurePasskeyRecoveryRequest,
-    ) -> Result<()> {
-        Ok(http::retry(|| async {
-            self.api
-                .post("/users/two-factor/passkeys/configure-recovery")
-                .json(request)
-                .send()
-                .await?
-                .error_for_code()
-                .await?;
-            Ok(())
-        })
-        .await?)
+        two_factor_recovery_status(&self.api).await
     }
 
     pub async fn check_passkey_status(&self, session_id: &str) -> Result<Option<AuthResponse>> {
@@ -605,20 +622,6 @@ impl AccountsClient {
                 _ => Err(error.into()),
             },
         }
-    }
-
-    pub async fn get_accounts_token(&self) -> Result<AccountsTokenResponse> {
-        Ok(http::retry(|| async {
-            self.api
-                .get("/users/accounts-token")
-                .send()
-                .await?
-                .error_for_code()
-                .await?
-                .json()
-                .await
-        })
-        .await?)
     }
 }
 
@@ -655,10 +658,6 @@ mod tests {
         ] {
             let request = server
                 .mock("GET", "/users/details/v2")
-                .match_query(mockito::Matcher::UrlEncoded(
-                    "memoryCount".into(),
-                    "false".into(),
-                ))
                 .match_header("x-auth-token", auth)
                 .match_header("x-client-package", "io.ente.photos")
                 .match_header("x-client-version", "1.0.0")

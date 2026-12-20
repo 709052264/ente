@@ -86,6 +86,7 @@
   "@accountSetupIncompleteCreateAccount": {
     "description": "Error shown when account exists but signup is incomplete"
   },
+  "accountsWithoutTags": "Accounts without tags",
   "actionNotSupportedForSharedFiles": "{count, plural, one{Action is not supported for {count} shared file} other{Action is not supported for {count} shared files}}",
   "@actionNotSupportedForSharedFiles": {
     "description": "Message when action is not supported for shared files",
@@ -676,6 +677,7 @@
   "clearBackupPassword": "Clear backup password",
   "clearCaches": "Clear caches",
   "clearingTrash": "Clearing trash...",
+  "clearSearch": "Clear search",
   "clearSelection": "Clear selection",
   "clickToInstallOurBestVersionYet": "Click to install our best version yet",
   "close": "Close",
@@ -837,6 +839,8 @@
   },
   "copyEmbedHtml": "Copy embed HTML",
   "copyLink": "Copy link",
+  "copyPageText": "Copy page text",
+  "copyText": "Copy text",
   "copypasteThisCodentoYourAuthenticatorApp": "Copy-paste this code\nto your authenticator app",
   "couldNotBackUpTryLater": "We could not backup your data.\nWe will retry later.",
   "couldNotFreeUpSpace": "Could not free up space",
@@ -1349,6 +1353,7 @@
   "editsToLocationWillOnlyBeSeenWithinEnte": "Edits to location will only be seen within Ente",
   "editStorageLimit": "Edit storage limit",
   "editTag": "Edit tag",
+  "editTags": "Edit tags",
   "editTime": "Edit time",
   "eligible": "eligible",
   "email": "Email",
@@ -2666,6 +2671,7 @@
   "memoriesReadyNotificationTitle": "Rediscover your memories ✨",
   "memoriesReadyNotificationBody": "Curated for you, on your phone",
   "memoriesWidgetDesc": "Select the kinds of memories you want to see on your home screen.",
+  "memoryCollage": "Memory collage",
   "memoryCount": "{count, plural, =0{no memories} one{{formattedCount} memory} other{{formattedCount} memories}}",
   "@memoryCount": {
     "description": "The text to display the number of memories",
@@ -2866,7 +2872,7 @@
   "@next": {
     "description": "Next button label"
   },
-  "nextTotpTitle": "next",
+  "nextTotpTitle": "Next",
   "nHours": "{count} hours",
   "@nHours": {
     "placeholders": {
@@ -2981,6 +2987,7 @@
   "nothingToSeeHere": "Nothing to see here",
   "nothingToCleanUp": "Nothing to clean up",
   "nothingToTidyUpHere": "Nothing to tidy up here",
+  "noUntaggedCodes": "All your codes have tags.",
   "notifications": "Notifications",
   "notificationNewActivity": "New activity",
   "notifyMe": "Notify me",
@@ -3002,6 +3009,7 @@
   "ocrModelsNetworkRequiredError": "Network connection required to download OCR models on first use",
   "ocrModelsPrepareFailed": "Could not prepare OCR models",
   "ocrNoTextDetected": "No text detected",
+  "ocrRecognizingText": "Recognizing text…",
   "of_": "of",
   "offlineEnableBackupTagLabel": "10 GB FREE!",
   "offlineFacesBannerSubtitle": "Sign up to tag people and easily find them later.",
@@ -3065,6 +3073,7 @@
   "optionalAsShortAsYouLike": "Optional, as short as you like...",
   "organization": "Organization",
   "organizationDesc": "Collections, favorites, search, and ways to keep items organized",
+  "originals": "Originals",
   "orRemoveYourself": "Or remove yourself as {email}'s trusted contact",
   "@orRemoveYourself": {
     "description": "Text shown before remove contact button in ready state",
@@ -3073,6 +3082,10 @@
         "type": "String"
       }
     }
+  },
+  "orShare": "or share",
+  "@orShare": {
+    "description": "Divider label above the buttons that share originals or a video"
   },
   "otherDetectedFaces": "Other detected faces",
   "others": "Others",
@@ -3976,6 +3989,7 @@
   "searchAllPeople": "Search all people",
   "searchAndDiscovery": "Search and discovery",
   "searchAndDiscoveryDesc": "Faces, locations, descriptions, and more",
+  "searchAuthCodes": "Search codes",
   "searchByAlbumNameHint": "Album name",
   "searchDiscoverEmptySection": "Images will be shown here once processing and syncing is complete",
   "searchEmptyDescription": "Try searching for something else.",
@@ -4315,7 +4329,6 @@
   "setupYourLegacy": "Setup your Legacy",
   "share": "Share",
   "shareALink": "Share a link",
-  "shareAsVideo": "Share as video",
   "shareAnAlbum": "Share an album",
   "shareCodeEarnStorage": "Double your storage on Ente",
   "shareCodes": "Share codes",
@@ -4369,6 +4382,7 @@
     }
   },
   "shareNotSupportedForSharedFiles": "Share is not supported for shared files",
+  "sharePrivateLink": "Share private link",
   "shareStorageWith5Members": "Share storage with 5 members",
   "shareTextConfirmOthersVerificationID": "Hey, can you confirm that this is your ente.com verification ID: {verificationID}",
   "@shareTextConfirmOthersVerificationID": {
@@ -4952,6 +4966,7 @@
   "unsavedNoteChangesDescription": "You have unsaved changes in this note. If you go back now, they will be lost.",
   "unsavedNoteChangesTitle": "Discard changes?",
   "unselectAll": "Unselect all",
+  "untagged": "Untagged",
   "untitled": "Untitled",
   "updateAvailable": "Update available",
   "updateBackupPassword": "Update backup password",
@@ -5093,6 +5108,7 @@
   "@verifyPassword": {
     "description": "Verify password button label"
   },
+  "video": "Video",
   "videoAlreadyInQueue": "Video file already present in the queue",
   "videoExportFailed": "Video creation failed. Please try again.",
   "videoExportSuccess": "Video successfully created at {path}",

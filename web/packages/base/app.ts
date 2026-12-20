@@ -2,6 +2,7 @@ import {
     buildEnvAppName,
     buildEnvDesktopAppVersion,
     buildEnvIsDesktop,
+    buildEnvIsExtension,
 } from "./env";
 
 export const appNames = [
@@ -12,7 +13,7 @@ export const appNames = [
     "embed",
     "share",
     "photos",
-    "photobooks",
+    "photobook",
     "ensu",
     "locker",
     "legacy",
@@ -29,6 +30,8 @@ export const appName: AppName = buildEnvAppName as AppName;
 // A browser pointed at the desktop dev server can produce a false positive.
 export const isDesktop = buildEnvIsDesktop;
 
+export const isExtension = buildEnvIsExtension;
+
 export const desktopAppVersion = buildEnvDesktopAppVersion;
 
 export const staticAppTitle = {
@@ -39,7 +42,7 @@ export const staticAppTitle = {
     embed: "Ente Photos",
     share: "Ente Locker",
     photos: "Ente Photos",
-    photobooks: "Ente Photobooks",
+    photobook: "Ente Photobook",
     ensu: "Ensu",
     locker: "Ente Locker",
     legacy: "Ente Legacy Kit",
@@ -61,7 +64,7 @@ export const clientPackageName = (() => {
         embed: "io.ente.photos.web", // Use photos package name for embed app
         share: "io.ente.share.web",
         photos: "io.ente.photos.web",
-        photobooks: "io.ente.photobooks.web",
+        photobook: "io.ente.photobook.web",
         ensu: "io.ente.ensu",
         locker: "io.ente.locker.web",
         legacy: "io.ente.legacy.web",

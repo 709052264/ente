@@ -1,8 +1,8 @@
 import "dart:async";
 import "dart:io" show File;
 
+import "package:cupertino_ui/cupertino_ui.dart";
 import "package:ente_pure_utils/ente_pure_utils.dart";
-import "package:flutter/cupertino.dart";
 import "package:flutter/foundation.dart" show kDebugMode;
 import "package:logging/logging.dart";
 import "package:path_provider/path_provider.dart";
@@ -33,6 +33,7 @@ import "package:photos/services/app_navigation_service.dart";
 import "package:photos/services/language_service.dart";
 import "package:photos/services/machine_learning/face_ml/person/person_service.dart";
 import "package:photos/services/machine_learning/ml_run_control.dart";
+import "package:photos/services/memories/memory_faces.dart";
 import "package:photos/services/notification_service.dart";
 import "package:photos/services/search_service.dart";
 import "package:photos/services/sync/local_sync_service.dart";
@@ -632,6 +633,7 @@ class MemoriesCacheService {
     String personID, {
     required bool isCurrentUser,
   }) async {
+    clearMemoryFaces();
     bool shouldPurge(String? memoryPersonID, PeopleMemoryType? memoryType) {
       return memoryPersonID == personID ||
           (isCurrentUser &&
@@ -848,7 +850,9 @@ class MemoriesCacheService {
       }
       final minimalFilesFromUploaded = await FilesDB.instance.getFilesFromIDs(
         minimalUploadedIDs.toList(),
+        dedupeByUploadId: true,
         collectionsToIgnore: SearchService.instance.ignoreCollections(),
+        localDateTimeOrder: true,
       );
       final uploadedIdToFile = <int, EnteFile>{};
       for (final file in minimalFilesFromUploaded) {
@@ -1434,6 +1438,7 @@ class MemoriesCacheService {
   }
 
   Future<void> clearMemoriesCache({bool fromDisk = true}) async {
+    clearMemoryFaces();
     if (fromDisk) {
       final file = File(await _getCachePath());
       if (file.existsSync()) {
@@ -1596,6 +1601,7 @@ class MemoriesCacheService {
       );
       return;
     }
+    await warmMemoryFaces(allMemories);
     if (context != null && !context.mounted) return;
     final page = FullScreenMemoryDataUpdater(
       initialIndex: 0,
@@ -1608,6 +1614,7 @@ class MemoriesCacheService {
           personMemory.title,
           0,
           memoryID: personMemory.id,
+          personID: personMemory.personID,
           isActive: true,
         ),
       ),
@@ -1664,6 +1671,16 @@ class MemoriesCacheService {
   Future<void> _scheduleMemoryNotifications(
     List<SmartMemory> allMemories,
   ) async {
+    if (!localSettings.isOnThisDayNotificationsEnabled &&
+        !localSettings.birthdayNotificationsEnabled) {
+      return;
+    }
+    try {
+      if (!await NotificationService.instance.hasGrantedPermissions()) return;
+    } catch (e, s) {
+      _logger.severe("Failed to check memory notification permission", e, s);
+      return;
+    }
     await _scheduleOnThisDayNotifications(allMemories);
     await _scheduleBirthdayNotifications(allMemories);
   }

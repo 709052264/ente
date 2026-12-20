@@ -5,8 +5,8 @@ import "package:ente_components/ente_components.dart";
 import "package:ente_frb/active_sessions.dart";
 import "package:ente_pure_utils/ente_pure_utils.dart";
 import "package:ente_strings/ente_strings.dart";
-import "package:flutter/material.dart";
 import "package:logging/logging.dart";
+import "package:material_ui/material_ui.dart";
 
 class ActiveSessionsPage extends StatefulWidget {
   const ActiveSessionsPage({super.key});
@@ -112,7 +112,7 @@ class _ActiveSessionsPageState extends State<ActiveSessionsPage> {
   Future<void> _terminateSession(ActiveSession session) async {
     final loading = showLoadingComponent(context, context.strings.pleaseWait);
     try {
-      await _host.revokeActiveSession(session.id);
+      await _host.session().revokeActiveSession(id: session.id);
       await _fetchActiveSessions();
       await loading.hide();
     } catch (e, s) {
@@ -131,7 +131,7 @@ class _ActiveSessionsPageState extends State<ActiveSessionsPage> {
   }
 
   Future<void> _fetchActiveSessions() async {
-    final sessions = await _host.listActiveSessions();
+    final sessions = await _host.session().listActiveSessions();
     sessions.sort((a, b) => b.lastUsedAt.compareTo(a.lastUsedAt));
     if (mounted) {
       setState(() => _sessions = sessions);

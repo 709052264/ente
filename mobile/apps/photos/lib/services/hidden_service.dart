@@ -3,8 +3,8 @@ import 'dart:convert';
 
 import 'package:ente_crypto/ente_crypto.dart';
 import "package:ente_strings/ente_strings.dart";
-import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
+import 'package:material_ui/material_ui.dart';
 import "package:photos/core/configuration.dart";
 import "package:photos/core/constants.dart";
 import 'package:photos/core/event_bus.dart';
@@ -74,7 +74,10 @@ extension HiddenService on CollectionsService {
     final int userID = config.getUserID()!;
     final allDefaultHidden = collectionIDToCollections.values
         .where(
-          (element) => element.isDefaultHidden() && element.owner.id == userID,
+          (element) =>
+              !element.isDeleted &&
+              element.isDefaultHidden() &&
+              element.owner.id == userID,
         )
         .toList();
 

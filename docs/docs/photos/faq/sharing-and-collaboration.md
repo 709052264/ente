@@ -473,6 +473,36 @@ Yes, you have several options:
 
 You can manage these settings by opening the shared album (under the "Shared" tab in the Albums section) and selecting the link you want to modify.
 
+### Can I approve guest photos before they appear in the album? {#collect-link-approval}
+
+Yes. If you own the album, enable **Require approval** for your [Collect Link](#create-collect-link). When guests add photos through the link, you or an album admin can review them. Other guests see only approved photos. Photos that collaborators add directly to the album appear right away.
+
+**On mobile:**
+
+1. Open the album and tap the **Share** icon.
+2. Tap **Link settings**.
+3. Enable **Allow adding photos**, then **Require approval**.
+
+**On web:**
+
+1. Open the album and click the **Share** icon.
+2. Click **Manage link**.
+3. Enable **Allow adding photos**, then **Require approval**.
+
+To review photos, open the album and select the shield icon (**Review uploads**). Select one or more photos. On mobile, press and hold the first photo to select it. Choose **Approve** or **Reject**, then confirm.
+
+Rejected photos move to the album owner's **Trash**. The owner can restore them from there.
+
+If you disable **Require approval**, new uploads appear right away. Pending photos stay hidden from other guests. Enable **Require approval** again to review them.
+
+### Can guests see or remove their photos before approval? {#pending-guest-uploads}
+
+Yes. Guests can see their own pending photos in the same browser they used to upload them. A shield marks each one.
+
+To remove a photo, open it, choose **Remove upload** from the three-dot menu, and confirm.
+
+The **Trip** layout doesn't show pending photos.
+
 ### Can I see who added photos to my collect link? {#collect-link-attribution}
 
 When photos are added via a collect link (by people without Ente accounts), you cannot see specifically who added each photo. The photos will appear in your album without attribution.

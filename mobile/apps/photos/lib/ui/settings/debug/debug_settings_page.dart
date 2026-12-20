@@ -1,5 +1,5 @@
 import "package:ente_components/hugeicons.dart";
-import "package:flutter/material.dart";
+import "package:material_ui/material_ui.dart";
 import "package:photos/core/event_bus.dart";
 import "package:photos/events/christmas_banner_event.dart";
 import "package:photos/service_locator.dart";
@@ -207,7 +207,7 @@ class _DebugSettingsPageState extends State<DebugSettingsPage> {
                             trailingIcon: Icons.chevron_right_outlined,
                             trailingIconIsMuted: true,
                             onTap: () async {
-                              await showChangeLogSheet(context);
+                              await showChangeLogPage(context);
                             },
                           ),
                           MenuItemWidgetNew(

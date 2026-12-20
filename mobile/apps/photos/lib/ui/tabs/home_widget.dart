@@ -6,11 +6,11 @@ import "package:app_links/app_links.dart";
 import "package:ente_crypto/ente_crypto.dart";
 import "package:ente_pure_utils/ente_pure_utils.dart";
 import "package:ente_strings/ente_strings.dart";
-import "package:flutter/material.dart";
 import "package:flutter/scheduler.dart";
 import "package:flutter/services.dart";
 import "package:flutter_local_notifications/flutter_local_notifications.dart";
 import "package:logging/logging.dart";
+import "package:material_ui/material_ui.dart";
 import "package:media_extension/media_extension_action_types.dart";
 import "package:move_to_background/move_to_background.dart";
 import "package:package_info_plus/package_info_plus.dart";
@@ -56,6 +56,7 @@ import "package:photos/services/sync/remote_sync_service.dart";
 import "package:photos/services/update_service.dart";
 import "package:photos/states/user_details_state.dart";
 import "package:photos/theme/ente_theme.dart";
+import "package:photos/ui/account/recovery_key_page.dart";
 import "package:photos/ui/collections/collection_action_sheet.dart";
 import "package:photos/ui/components/buttons/button_widget.dart";
 import "package:photos/ui/components/models/button_type.dart";
@@ -161,23 +162,16 @@ class _HomeWidgetState extends State<HomeWidget> {
     });
   }
 
-  void _handleMissingRecoveryKey() {
+  void _handleRecoveryKey() {
     final config = Configuration.instance;
-    if (!config.hasConfiguredAccount()) {
-      return;
-    }
-    final keyAttributes = config.getKeyAttributes();
-    if (keyAttributes == null) {
-      return;
-    }
-    final encryptedRecoveryKey =
-        keyAttributes.recoveryKeyEncryptedWithMasterKey;
-    final recoveryKeyNonce = keyAttributes.recoveryKeyDecryptionNonce;
-    if (encryptedRecoveryKey == null ||
-        encryptedRecoveryKey.isEmpty ||
-        recoveryKeyNonce == null ||
-        recoveryKeyNonce.isEmpty) {
+    if (config.isMissingRecoveryKey) {
       Bus.instance.fire(TriggerLogoutEvent());
+    } else if (config.shouldShowRecoveryKey &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      RecoveryKeyPage.showForSignup(
+        context,
+        CryptoUtil.bin2hex(config.getRecoveryKey()),
+      );
     }
   }
 
@@ -240,7 +234,7 @@ class _HomeWidgetState extends State<HomeWidget> {
       _startWithoutAccount = false;
       unawaited(localSettings.setLocalGalleryOnboardingPending(false));
       setState(() {});
-      _handleMissingRecoveryKey();
+      _handleRecoveryKey();
       if (!isLocalGalleryMode) {
         flagService.flags;
       }
@@ -365,9 +359,8 @@ class _HomeWidgetState extends State<HomeWidget> {
       MemoryShareService.instance.listMemoryShares().ignore();
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        _handleMissingRecoveryKey();
-      }
+      if (!mounted) return;
+      _handleRecoveryKey();
     });
   }
 
@@ -486,11 +479,7 @@ class _HomeWidgetState extends State<HomeWidget> {
 
                         if (!mounted) return;
                         final List<EnteFile> sharedFiles = await _diffFetcher
-                            .getPublicFiles(
-                              context,
-                              collection.id,
-                              collection.pubMagicMetadata.asc ?? false,
-                            );
+                            .getPublicFiles(context, collection.id);
                         await dialog.hide();
                         if (!mounted || _isGuestViewActive) return;
                         Navigator.of(context).pop();
@@ -522,7 +511,6 @@ class _HomeWidgetState extends State<HomeWidget> {
         final List<EnteFile> sharedFiles = await _diffFetcher.getPublicFiles(
           context,
           collection.id,
-          collection.pubMagicMetadata.asc ?? false,
         );
         await dialog.hide();
 
@@ -968,10 +956,12 @@ class _HomeWidgetState extends State<HomeWidget> {
           },
           body: Stack(
             children: [
-              Builder(
-                builder: (context) {
-                  return _getBody(context);
-                },
+              _TickerModeWhileRouteIsCurrent(
+                child: Builder(
+                  builder: (context) {
+                    return _getBody(context);
+                  },
+                ),
               ),
               if (isChristmasPeriod())
                 ValueListenableBuilder<double>(
@@ -1141,8 +1131,8 @@ class _HomeWidgetState extends State<HomeWidget> {
                           ? const NeverScrollableScrollPhysics()
                           : const NoLeftBounceScrollPhysics(),
                       children: [
-                        _buildTabHeroMode(0, selectedTabIndex, child!),
-                        _buildTabHeroMode(
+                        _buildTab(0, selectedTabIndex, child!),
+                        _buildTab(
                           1,
                           selectedTabIndex,
                           AlbumsTab(
@@ -1155,8 +1145,8 @@ class _HomeWidgetState extends State<HomeWidget> {
                           ),
                         ),
                         if (!localGalleryMode)
-                          _buildTabHeroMode(2, selectedTabIndex, _feedTab),
-                        _buildTabHeroMode(
+                          _buildTab(2, selectedTabIndex, _feedTab),
+                        _buildTab(
                           3,
                           selectedTabIndex,
                           SearchTab(
@@ -1246,9 +1236,13 @@ class _HomeWidgetState extends State<HomeWidget> {
     );
   }
 
-  Widget _buildTabHeroMode(int tabIndex, int selectedTabIndex, Widget child) {
+  Widget _buildTab(int tabIndex, int selectedTabIndex, Widget child) {
+    final isSelected = tabIndex == selectedTabIndex;
     return ClipRect(
-      child: HeroMode(enabled: tabIndex == selectedTabIndex, child: child),
+      child: HeroMode(
+        enabled: isSelected,
+        child: TickerMode(enabled: isSelected, child: child),
+      ),
     );
   }
 
@@ -1326,8 +1320,8 @@ class _HomeWidgetState extends State<HomeWidget> {
         return;
       }
       if (!context.mounted) return;
-      await showChangeLogSheet(context);
-      await updateService.hideChangeLog();
+      updateService.hideChangeLog().ignore();
+      await showChangeLogPage(context);
     } finally {
       _isShowingChangeLog = false;
     }
@@ -1494,5 +1488,19 @@ class _HomeWidgetState extends State<HomeWidget> {
         setState(() {});
       }
     });
+  }
+}
+
+class _TickerModeWhileRouteIsCurrent extends StatelessWidget {
+  const _TickerModeWhileRouteIsCurrent({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return TickerMode(
+      enabled: ModalRoute.isCurrentOf(context) ?? true,
+      child: child,
+    );
   }
 }

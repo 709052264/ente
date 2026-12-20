@@ -103,6 +103,7 @@ fn memory_list_tells_on_this_day_from_visible_files_without_ml() {
     let four_years_ago = taken_on(years_before(today, 4));
     let eight_years_ago = taken_on(years_before(today, 8));
     let recorded = format!("{}T09:30:00", years_before(today, 4));
+    let created_the_utc_day_before = four_years_ago - 13 * 3_600_000_000;
     page(
         &mut server,
         1,
@@ -112,7 +113,7 @@ fn memory_list_tells_on_this_day_from_visible_files_without_ml() {
                 1,
                 "1.jpg",
                 &trips_key,
-                four_years_ago,
+                created_the_utc_day_before,
                 false,
                 &json!({"dateTime": recorded})
             ),
@@ -181,7 +182,10 @@ fn memory_list_tells_on_this_day_from_visible_files_without_ml() {
             .find(|memory| memory["type"] == "onThisDay")
             .unwrap_or_else(|| panic!("{memories:?}"));
         assert_eq!(on_this_day["title"], "On this day");
-        assert_eq!(file_ids(on_this_day), BTreeSet::from([1, 2, 3, 4, 5]));
+        let ids = file_ids(on_this_day);
+        assert_eq!(ids.len(), 3);
+        assert!(ids.contains(&1) && ids.contains(&2));
+        assert_eq!(ids.range(3..=5).count(), 1);
         let first = &on_this_day["files"][0];
         assert_eq!(
             first["name"],
@@ -201,7 +205,7 @@ fn memory_list_tells_on_this_day_from_visible_files_without_ml() {
     failure(&text);
     let text = String::from_utf8(text.stdout).unwrap();
     if listed_today {
-        assert!(text.contains("On this day (5 files)\nID"), "{text}");
+        assert!(text.contains("On this day (3 files)\nID"), "{text}");
     }
 }
 
@@ -245,13 +249,40 @@ fn an_unreadable_album_stops_the_memory_list_before_any_memory() {
     consent.assert();
 }
 
-fn library(server: &mut ServerGuard, trips_key: &Key, file: Value) {
+fn library(server: &mut ServerGuard, trips_key: &Key, files: Vec<Value>) {
     server
         .mock("GET", "/collections/v2")
         .match_query(Matcher::Any)
         .with_body(json!({"collections": [collection(1, "Trips", trips_key)]}).to_string())
         .create();
-    page(server, 1, 0, json!([file]), false).create();
+    page(server, 1, 0, Value::Array(files), false).create();
+}
+
+#[test]
+fn memory_list_samples_twenty_files_across_the_anniversary() {
+    let mut server = Server::new();
+    let home = TestHome::new();
+    home.seed(&server.url());
+    let key = Key::generate();
+    let created = taken_on(years_before(today().succ_opt().unwrap(), 4));
+    let files = (1..=60)
+        .map(|id| photo(id, &key, created + id * 60_000_000, false))
+        .collect();
+    library(&mut server, &key, files);
+    home.json(&["photos", "file", "list"]);
+
+    let output = home.run(&["--offline", "photos", "memories", "list", "--json"]);
+    assert!(failure(&output).contains("memories are incomplete"));
+    let memories: Vec<Value> = serde_json::from_slice(&output.stdout).unwrap();
+    let anniversary = memories
+        .iter()
+        .find(|memory| memory["type"] == "yearsAgo")
+        .unwrap_or_else(|| panic!("{memories:?}"));
+    assert_eq!(anniversary["files"].as_array().unwrap().len(), 20);
+    let ids = file_ids(anniversary);
+    assert_eq!(ids.len(), 20);
+    assert!(ids.iter().any(|&id| id <= 10), "{ids:?}");
+    assert!(ids.iter().any(|&id| id > 50), "{ids:?}");
 }
 
 #[test]
@@ -292,10 +323,10 @@ fn memories_need_no_machine_learning_data_for_screenshots() {
                 false,
                 &json!({})
             ),
-            photo(3, &trips_key, four_years_ago + 2, false),
+            photo(3, &trips_key, four_years_ago + 60_000_000, false),
             photo(4, &trips_key, eight_years_ago, false),
-            photo(5, &trips_key, eight_years_ago + 1, false),
-            photo(6, &trips_key, eight_years_ago + 2, false),
+            photo(5, &trips_key, eight_years_ago + 60_000_000, false),
+            photo(6, &trips_key, eight_years_ago + 120_000_000, false),
         ]),
         false,
     )
@@ -357,7 +388,7 @@ fn an_unfinished_first_machine_learning_sync_stops_offline_memories() {
     library(
         &mut server,
         &trips_key,
-        library_file(1, &trips_key, &Key::generate()),
+        vec![library_file(1, &trips_key, &Key::generate())],
     );
     let consent = consent(&mut server, true, 2);
     people_without_records(&mut server);
@@ -388,7 +419,11 @@ fn machine_learning_data_without_people_stops_offline_memories() {
     home.seed(&server.url());
     let trips_key = Key::generate();
     let key = Key::generate();
-    library(&mut server, &trips_key, library_file(1, &trips_key, &key));
+    library(
+        &mut server,
+        &trips_key,
+        vec![library_file(1, &trips_key, &key)],
+    );
     let consent = consent(&mut server, true, 1);
     let synced = statuses(&mut server, 0, &[status(1, 1, false)], 1);
     let downloaded = fetch(

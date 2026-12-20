@@ -7,10 +7,10 @@ import "package:collection/collection.dart";
 import "package:ente_components/hugeicons.dart";
 import "package:ente_pure_utils/ente_pure_utils.dart";
 import "package:ente_strings/ente_strings.dart";
-import "package:flutter/material.dart";
 import "package:flutter/services.dart" show SystemUiOverlayStyle;
 import "package:intl/intl.dart" show DateFormat;
 import "package:logging/logging.dart";
+import "package:material_ui/material_ui.dart";
 import "package:photos/core/constants.dart";
 import "package:photos/db/ml/db.dart";
 import "package:photos/models/file/file.dart";
@@ -386,10 +386,9 @@ class _MemoryLanePageV2State extends State<MemoryLanePageV2> {
         }
         final file = _files.isEmpty ? null : _files[i];
         final entry = _entries.isEmpty ? null : _chunkinator!.get(_entries[i]);
-        final creationTime = file?.creationTime;
-        final creationDate = creationTime == null
+        final creationDate = file?.creationTime == null
             ? null
-            : DateTime.fromMicrosecondsSinceEpoch(creationTime);
+            : file!.captureDateTime;
         const captionPlaceholder = MemoryLaneCaption.timePlaceholder;
         final captionName = name == null || name.isEmpty
             ? ""
@@ -519,7 +518,7 @@ class _MemoryLanePageV2State extends State<MemoryLanePageV2> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        if (file != null && creationTime != null)
+                        if (file != null && creationDate != null)
                           GestureDetector(
                             onTap: () => _onDateTap(file),
                             child: Row(
@@ -530,11 +529,7 @@ class _MemoryLanePageV2State extends State<MemoryLanePageV2> {
                                     Localizations.localeOf(
                                       context,
                                     ).toLanguageTag(),
-                                  ).format(
-                                    DateTime.fromMicrosecondsSinceEpoch(
-                                      creationTime,
-                                    ),
-                                  ),
+                                  ).format(creationDate),
                                   style: darkTheme.textTheme.small,
                                 ),
                                 const Icon(

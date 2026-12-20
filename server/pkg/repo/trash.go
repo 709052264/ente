@@ -50,7 +50,7 @@ func (t *TrashRepository) InsertItems(ctx context.Context, tx *sql.Tx, userID in
 		slicedList := items[lb:ub]
 
 		var inserts []string
-		var params []interface{}
+		var params []any
 		updatedAt := time.Microseconds()
 		query := "INSERT INTO trash(file_id, collection_id, user_id, delete_by, updated_at) VALUES "
 		for i, v := range slicedList {
@@ -483,16 +483,6 @@ func (t *TrashRepository) EmptyTrash(ctx context.Context, userID int64, lastUpda
 		queueName = TrashEmptyLockerQueue
 	}
 	return t.QueueRepo.InsertItem(ctx, queueName, itemID)
-}
-
-func (t *TrashRepository) GetTrashUpdatedAt(userID int64) (int64, error) {
-	row := t.DB.QueryRow(`SELECT coalesce(max(updated_at),0) FROM trash WHERE user_id = $1`, userID)
-	var updatedAt int64
-	err := row.Scan(&updatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
-	}
-	return updatedAt, stacktrace.Propagate(err, "")
 }
 
 func convertRowsToTrash(rows *sql.Rows) ([]ente.Trash, error) {

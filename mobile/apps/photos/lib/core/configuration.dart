@@ -6,6 +6,7 @@ import 'package:ente_account_settings/account_settings.dart';
 import 'package:ente_base/models/accounts.dart' show accountsKeyAttributes;
 import 'package:ente_contacts/contacts.dart';
 import "package:ente_crypto/ente_crypto.dart";
+import 'package:ente_frb/accounts.dart' as frb;
 import 'package:ente_lock_screen/lock_screen_host.dart';
 import 'package:ente_lock_screen/lock_screen_settings.dart';
 import 'package:ente_pure_utils/ente_pure_utils.dart';
@@ -56,13 +57,7 @@ import 'package:photos/services/search_service.dart';
 import 'package:photos/services/sync/sync_service.dart';
 import 'package:photos/services/video_preview_service.dart';
 import 'package:photos/settings/local_settings.dart';
-import 'package:photos/src/rust/third_party/ente_frb_lib/account_deletion.dart'
-    as account_deletion;
-import 'package:photos/src/rust/third_party/ente_frb_lib/active_sessions.dart'
-    as active_sessions;
 import 'package:photos/src/rust/third_party/ente_frb_lib/lock.dart' as lock;
-import 'package:photos/src/rust/third_party/ente_frb_lib/security.dart'
-    as security;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
@@ -99,7 +94,6 @@ class Configuration implements LockScreenHost, AccountSettingsHost {
   late String _personFaceThumbnailCacheDirectory;
 
   late String _sharedDocumentsMediaDirectory;
-  String? _volatilePassword;
 
   Future<void> init(SharedPreferences preferences) async {
     try {
@@ -270,7 +264,6 @@ class Configuration implements LockScreenHost, AccountSettingsHost {
     await _secureStorage.deleteAll();
     _key = null;
     _secretKey = null;
-    _volatilePassword = null;
     clearAuthenticatedSession();
 
     await NotificationService.instance.clearAllScheduledNotifications(
@@ -278,7 +271,6 @@ class Configuration implements LockScreenHost, AccountSettingsHost {
     );
 
     await FilesDB.instance.clearTable();
-    await localDateTimeBackfill.scheduleIfNeeded();
     await GalleryDownloadsDB.instance.clearTable();
     await CollectionsDB.instance.clearTable();
     await MemoriesDB.instance.clearTable();
@@ -310,6 +302,13 @@ class Configuration implements LockScreenHost, AccountSettingsHost {
       await VideoCacheManager.instance.emptyCache();
     } catch (e) {
       _logger.warning("Failed to clear video cache", e);
+    }
+
+    try {
+      await deleteDirectoryContents(_thumbnailCacheDirectory);
+      await deleteDirectoryContents(_personFaceThumbnailCacheDirectory);
+    } catch (e) {
+      _logger.warning("Failed to clear thumbnail cache", e);
     }
 
     await SimilarImagesService.instance.clearCache();
@@ -487,6 +486,22 @@ class Configuration implements LockScreenHost, AccountSettingsHost {
     await _preferences.setInt(userIDKey, userID);
   }
 
+  static const _pendingRecoveryKey = "pending_recovery_key";
+
+  String _accountId(int? userID) => "${endpointConfig.endpoint}/$userID";
+
+  bool get shouldShowRecoveryKey =>
+      hasConfiguredAccount() &&
+      _preferences.getString(_pendingRecoveryKey) == _accountId(getUserID());
+
+  Future<void> markRecoveryKeyPending(int userID) async {
+    await _preferences.setString(_pendingRecoveryKey, _accountId(userID));
+  }
+
+  Future<void> clearPendingRecoveryKey() async {
+    await _preferences.remove(_pendingRecoveryKey);
+  }
+
   Future<void> setKeyAttributes(KeyAttributes attributes) async {
     await _preferences.setString(keyAttributesKey, attributes.toJson());
   }
@@ -501,55 +516,22 @@ class Configuration implements LockScreenHost, AccountSettingsHost {
   }
 
   @override
-  Future<AccountDeletionSummary?> getDeletionSummary() =>
-      account_deletion.getDeletionSummary(session: authenticatedSession());
+  Session session() => authenticatedSession();
 
   @override
-  Future<String> getDeleteChallenge() =>
-      account_deletion.getDeleteChallenge(session: authenticatedSession());
+  frb.KeyAttributes get keyAttributes =>
+      accountsKeyAttributes(getKeyAttributes()!.toMap());
 
   @override
-  Future<void> deleteAccount({
-    required String challenge,
-    required String reason,
-    String? feedback,
-  }) => account_deletion.deleteAccount(
-    session: authenticatedSession(),
-    challenge: challenge,
-    reason: reason,
-    feedback: feedback,
-  );
+  Future<void> onEmailMfaChanged(bool enabled) =>
+      UserService.instance.setEmailMFAStatus(enabled);
 
   @override
   Future<void> logoutLocally() => logout();
 
   @override
-  Future<List<ActiveSession>> listActiveSessions() =>
-      active_sessions.listActiveSessions(session: authenticatedSession());
-
-  @override
-  Future<void> revokeActiveSession(String id) => active_sessions
-      .revokeActiveSession(session: authenticatedSession(), id: id);
-
-  @override
   Future<void> logoutThisDevice(BuildContext context) =>
       UserService.instance.logout(context);
-
-  @override
-  Future<void> setEmailMfa(bool enabled) async {
-    await security.setEmailMfa(
-      session: authenticatedSession(),
-      enabled: enabled,
-    );
-    await UserService.instance.setEmailMFAStatus(enabled);
-  }
-
-  @override
-  Future<void> setupSrp(String password) => security.setupSrp(
-    session: authenticatedSession(),
-    password: password,
-    keyAttributes: accountsKeyAttributes(getKeyAttributes()!.toMap()),
-  );
 
   Future<void> setKey(String? key) async {
     _key = key;
@@ -607,16 +589,12 @@ class Configuration implements LockScreenHost, AccountSettingsHost {
     return isLoggedIn() && _key != null;
   }
 
-  void setVolatilePassword(String volatilePassword) {
-    _volatilePassword = volatilePassword;
-  }
-
-  void resetVolatilePassword() {
-    _volatilePassword = null;
-  }
-
-  String? getVolatilePassword() {
-    return _volatilePassword;
+  bool get isMissingRecoveryKey {
+    if (!hasConfiguredAccount()) return false;
+    final attributes = getKeyAttributes();
+    return attributes != null &&
+        ((attributes.recoveryKeyEncryptedWithMasterKey ?? '').isEmpty ||
+            (attributes.recoveryKeyDecryptionNonce ?? '').isEmpty);
   }
 
   Future<void> _migrateSecurityStorageToFirstUnlock() async {

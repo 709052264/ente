@@ -8,23 +8,25 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/spf13/viper"
 	"net/http"
-	"strconv"
 
 	"github.com/ente/museum/ente"
 	"github.com/ente/museum/ente/jwt"
+	"github.com/ente/museum/pkg/controller/email"
 	"github.com/ente/museum/pkg/controller/user"
 	"github.com/ente/museum/pkg/repo"
 	"github.com/ente/museum/pkg/utils/auth"
 	emailUtil "github.com/ente/museum/pkg/utils/email"
 	"github.com/ente/museum/pkg/utils/handler"
+	timeUtil "github.com/ente/museum/pkg/utils/time"
 	"github.com/ente/stacktrace"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 )
 
 type UserHandler struct {
-	UserController      *user.UserController
-	EmergencyController *emergency.Controller
+	EmailNotificationCtrl *email.EmailNotificationController
+	UserController        *user.UserController
+	EmergencyController   *emergency.Controller
 }
 
 func (h *UserHandler) SendOTT(c *gin.Context) {
@@ -58,11 +60,7 @@ func (h *UserHandler) Logout(c *gin.Context) {
 
 func (h *UserHandler) GetDetailsV2(c *gin.Context) {
 	userID := auth.GetUserID(c.Request.Header)
-	fetchMemoryCount, _ := strconv.ParseBool(c.DefaultQuery("memoryCount", "true"))
-
-	enteApp := auth.GetApp(c)
-
-	details, err := h.UserController.GetDetailsV2(c, userID, fetchMemoryCount, enteApp)
+	details, err := h.UserController.GetDetailsV2(c, userID, auth.GetApp(c))
 	if err != nil {
 		handler.Error(c, stacktrace.Propagate(err, ""))
 		return
@@ -107,6 +105,7 @@ func (h *UserHandler) SetAttributes(c *gin.Context) {
 		handler.Error(c, stacktrace.Propagate(err, ""))
 		return
 	}
+	go h.EmailNotificationCtrl.EnqueueSignupMails(userID, c.GetHeader("X-Client-Package"), timeUtil.Microseconds())
 	c.Status(http.StatusOK)
 }
 

@@ -1,6 +1,8 @@
 use std::collections::{HashMap, HashSet};
+use std::num::NonZeroUsize;
 
 use ente_core::crypto::Key;
+use ente_core::http;
 use ente_frb_lib::session::Session;
 use ente_photos::discover;
 pub use ente_photos::discover::DiscoverQuery;
@@ -8,11 +10,15 @@ use ente_photos::ml_carry_over;
 use ente_photos::ml_commit;
 use ente_photos::ml_data;
 use ente_photos::ml_db;
-pub use ente_photos::ml_db::{ClipEmbedding, FaceRow, FaceWithoutEmbedding, FdStatus, PreviewInfo};
+pub use ente_photos::ml_db::{
+    ClipEmbedding, FaceBox, FaceRow, FaceWithoutEmbedding, FdStatus, ImageFaceBoxes, PreviewInfo,
+    VectorPrecision,
+};
 use ente_photos::ml_store;
 pub use ente_photos::ml_store::{
-    ClipQuery, ClipSimilarity, FaceDistance, FillOutcome, FillState, Index, MeanSuggestion,
-    MedianQuery, MedianSuggestion, PersonFaces,
+    ClipQuery, ClipSimilarity, FaceDistance, FillOutcome, FillState, GraphSuggestion, Index,
+    MeanSuggestion, MedianQuery, MedianSuggestion, PersonFaces, RegroupPolicy, RegroupReason,
+    VectorStorage,
 };
 use ente_photos::similar_images;
 pub use ente_photos::similar_images::{Candidate, Extended, Group};
@@ -29,6 +35,7 @@ pub enum MlDbError {
     Index { message: String },
     StaleClusteringRun { message: String },
     Forbidden { message: String },
+    Network { message: String },
     Other { message: String },
 }
 
@@ -59,20 +66,29 @@ impl From<ml_store::Error> for MlDbError {
     }
 }
 
-impl From<ml_data::HydrateError> for MlDbError {
-    fn from(error: ml_data::HydrateError) -> Self {
+impl MlDbError {
+    fn from_ml_data(error: ml_data::Error, map_forbidden: bool) -> Self {
         match error {
-            ml_data::HydrateError::Store(error) => Self::from(error),
-            ml_data::HydrateError::Download(ml_data::Error::Http(error))
-                if error.status_code() == Some(403) =>
-            {
+            ml_data::Error::Http(error @ http::Error::Network(_)) => Self::Network {
+                message: ente_core::error::chain(&error),
+            },
+            ml_data::Error::Http(error) if map_forbidden && error.status_code() == Some(403) => {
                 Self::Forbidden {
                     message: ente_core::error::chain(&error),
                 }
             }
-            ml_data::HydrateError::Download(error) => Self::Other {
-                message: ente_core::error::chain(&error),
+            other => Self::Other {
+                message: ente_core::error::chain(&other),
             },
+        }
+    }
+}
+
+impl From<ml_data::HydrateError> for MlDbError {
+    fn from(error: ml_data::HydrateError) -> Self {
+        match error {
+            ml_data::HydrateError::Store(error) => Self::from(error),
+            ml_data::HydrateError::Download(error) => Self::from_ml_data(error, true),
         }
     }
 }
@@ -81,6 +97,7 @@ impl From<ml_commit::Error> for MlDbError {
     fn from(error: ml_commit::Error) -> Self {
         match error {
             ml_commit::Error::Store(error) => Self::from(error),
+            ml_commit::Error::Data(error) => Self::from_ml_data(error, false),
             other => Self::Other {
                 message: ente_core::error::chain(&other),
             },
@@ -199,6 +216,22 @@ pub struct _FaceRow {
     pub ml_version: i64,
 }
 
+#[frb(mirror(FaceBox))]
+pub struct _FaceBox {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+#[frb(mirror(ImageFaceBoxes))]
+pub struct _ImageFaceBoxes {
+    pub image_width: i64,
+    pub image_height: i64,
+    pub boxes: Vec<FaceBox>,
+    pub people: Vec<Option<String>>,
+}
+
 #[frb(mirror(FaceWithoutEmbedding))]
 pub struct _FaceWithoutEmbedding {
     pub face_id: String,
@@ -234,6 +267,13 @@ pub struct _MedianQuery {
 pub struct _MedianSuggestion {
     pub cluster_id: String,
     pub distance: f64,
+}
+
+#[frb(mirror(GraphSuggestion))]
+pub struct _GraphSuggestion {
+    pub person_id: String,
+    pub cluster_id: String,
+    pub margin: f64,
 }
 
 #[frb(mirror(PersonFaces))]
@@ -305,6 +345,13 @@ pub struct _PreviewInfo {
 pub enum _Index {
     Clip,
     ClusterCentroid,
+    Face,
+}
+
+#[frb(mirror(VectorPrecision))]
+pub enum _VectorPrecision {
+    Int8,
+    Float32,
 }
 
 #[frb(mirror(FillState))]
@@ -312,6 +359,30 @@ pub enum _FillState {
     Filled,
     Filling,
     Stale,
+}
+
+#[frb(mirror(VectorStorage))]
+pub enum _VectorStorage {
+    Rewriting,
+    AwaitingCompaction,
+    CompactionFailed { failed_at: u64 },
+    Compacted,
+}
+
+#[frb(mirror(RegroupPolicy))]
+pub enum _RegroupPolicy {
+    Never,
+    WhenDue,
+    Now,
+}
+
+#[frb(mirror(RegroupReason))]
+pub enum _RegroupReason {
+    FirstRun,
+    Requested,
+    BacklogDone,
+    Growth,
+    Age,
 }
 
 #[frb(mirror(FillOutcome))]
@@ -337,6 +408,20 @@ impl From<ml_store::FillReport> for FillReport {
             indexed: report.indexed as u32,
             skipped: report.skipped as u32,
             resumed: report.resumed,
+        }
+    }
+}
+
+pub struct VectorRewrite {
+    pub rewritten: u32,
+    pub done: bool,
+}
+
+impl From<ml_store::VectorRewrite> for VectorRewrite {
+    fn from(rewrite: ml_store::VectorRewrite) -> Self {
+        Self {
+            rewritten: rewrite.rewritten as u32,
+            done: rewrite.done,
         }
     }
 }
@@ -373,6 +458,96 @@ impl From<ml_store::ClusteredBucket> for ClusteredBucket {
     }
 }
 
+pub struct ClusteringPreview {
+    pub faces: u32,
+    pub person_of_face: HashMap<String, String>,
+    pub graph_build_ms: u32,
+    pub linear: PreviewClusters,
+    pub graph: PreviewClusters,
+}
+
+impl From<ml_store::ClusteringPreview> for ClusteringPreview {
+    fn from(preview: ml_store::ClusteringPreview) -> Self {
+        Self {
+            faces: preview.faces as u32,
+            person_of_face: preview.person_of_face,
+            graph_build_ms: preview.graph_build.as_millis() as u32,
+            linear: preview.linear.into(),
+            graph: preview.graph.into(),
+        }
+    }
+}
+
+pub struct PreviewClusters {
+    pub clusters: Vec<Vec<String>>,
+    pub elapsed_ms: u32,
+}
+
+impl From<ml_store::PreviewClusters> for PreviewClusters {
+    fn from(clusters: ml_store::PreviewClusters) -> Self {
+        Self {
+            clusters: clusters.clusters,
+            elapsed_ms: clusters.elapsed.as_millis() as u32,
+        }
+    }
+}
+
+pub enum GraphClustering {
+    Deferred,
+    UpToDate,
+    Updated {
+        new_faces: u32,
+        joined_existing: u32,
+        new_groups: u32,
+        lone_faces: u32,
+        person_joins: u32,
+        person_join_faces: u32,
+        elapsed_ms: u32,
+    },
+    Regrouped {
+        reason: RegroupReason,
+        faces: u32,
+        groups: u32,
+        lone_faces: u32,
+        kept_ids: u32,
+        moved_faces: u32,
+        person_joins: u32,
+        person_join_faces: u32,
+        graph_build_ms: u32,
+        elapsed_ms: u32,
+    },
+}
+
+impl From<ml_store::GraphClustering> for GraphClustering {
+    fn from(clustering: ml_store::GraphClustering) -> Self {
+        match clustering {
+            ml_store::GraphClustering::Deferred => Self::Deferred,
+            ml_store::GraphClustering::UpToDate => Self::UpToDate,
+            ml_store::GraphClustering::Updated(update) => Self::Updated {
+                new_faces: update.new_faces as u32,
+                joined_existing: update.joined_existing as u32,
+                new_groups: update.new_groups as u32,
+                lone_faces: update.lone_faces as u32,
+                person_joins: update.person_joins as u32,
+                person_join_faces: update.person_join_faces as u32,
+                elapsed_ms: update.elapsed.as_millis() as u32,
+            },
+            ml_store::GraphClustering::Regrouped(regroup) => Self::Regrouped {
+                reason: regroup.reason,
+                faces: regroup.faces as u32,
+                groups: regroup.groups as u32,
+                lone_faces: regroup.lone_faces as u32,
+                kept_ids: regroup.kept_ids as u32,
+                moved_faces: regroup.moved_faces as u32,
+                person_joins: regroup.person_joins as u32,
+                person_join_faces: regroup.person_join_faces as u32,
+                graph_build_ms: regroup.graph_build.as_millis() as u32,
+                elapsed_ms: regroup.elapsed.as_millis() as u32,
+            },
+        }
+    }
+}
+
 #[frb(opaque)]
 pub struct FaceClusteringRun {
     inner: ml_store::FaceClusteringRun,
@@ -405,10 +580,23 @@ pub struct MlStore {
 }
 
 impl MlStore {
-    pub fn open(path: String) -> Result<MlStore, MlDbError> {
+    pub fn open(path: String, precision: VectorPrecision) -> Result<MlStore, MlDbError> {
         Ok(Self {
-            inner: ml_store::MlStore::open(path)?,
+            inner: ml_store::MlStore::open_with_precision(path, precision)?,
         })
+    }
+
+    pub fn rewrite_vectors(&self, max_rows: u32) -> Result<VectorRewrite, MlDbError> {
+        let max_rows = NonZeroUsize::new(max_rows as usize).unwrap_or(NonZeroUsize::MIN);
+        Ok(self.inner.rewrite_vectors(max_rows)?.into())
+    }
+
+    pub fn compact_rewritten_vectors(&self) -> Result<bool, MlDbError> {
+        Ok(self.inner.compact_rewritten_vectors()?)
+    }
+
+    pub fn vector_storage(&self) -> Result<VectorStorage, MlDbError> {
+        Ok(self.inner.vector_storage()?)
     }
 
     pub fn release(&self) -> Result<(), MlDbError> {
@@ -429,6 +617,10 @@ impl MlStore {
 
     pub fn fill_cluster_centroid_index(&self, force: bool) -> Result<FillReport, MlDbError> {
         Ok(self.inner.fill_cluster_centroid_index(force)?.into())
+    }
+
+    pub fn fill_face_index(&self, force: bool) -> Result<FillReport, MlDbError> {
+        Ok(self.inner.fill_face_index(force)?.into())
     }
 
     pub fn put_clip(&self, embeddings: Vec<ClipEmbedding>) -> Result<(), MlDbError> {
@@ -586,6 +778,50 @@ impl MlStore {
             .inner
             .cluster_next_bucket(&mut run.inner)?
             .map(Into::into))
+    }
+
+    pub fn cluster_faces_by_graph(
+        &self,
+        file_ids: Vec<i64>,
+        regroup: RegroupPolicy,
+        caught_up: Option<bool>,
+        expected_epoch: Option<u64>,
+        rejected_faces: HashMap<String, Vec<String>>,
+    ) -> Result<GraphClustering, MlDbError> {
+        let request = ml_store::GraphClusteringRequest {
+            file_ids: file_ids.into_iter().collect(),
+            regroup,
+            caught_up,
+            expected_epoch,
+            rejected_faces,
+        };
+        Ok(self.inner.cluster_faces_by_graph(&request)?.into())
+    }
+
+    pub fn graph_suggestions(
+        &self,
+        person_id: Option<String>,
+        rejected_faces: HashMap<String, Vec<String>>,
+    ) -> Result<Vec<GraphSuggestion>, MlDbError> {
+        let request = ml_store::GraphSuggestionRequest {
+            person_id,
+            rejected_faces,
+        };
+        Ok(self.inner.graph_suggestions(&request)?)
+    }
+
+    pub fn preview_face_clustering(
+        &self,
+        file_creation_times: HashMap<i64, i64>,
+        keep_persons: bool,
+        distance_threshold: f64,
+    ) -> Result<ClusteringPreview, MlDbError> {
+        let request = ml_store::ClusteringPreviewRequest {
+            file_creation_times,
+            keep_persons,
+            distance_threshold,
+        };
+        Ok(self.inner.preview_face_clustering(&request)?.into())
     }
 
     pub fn recluster_faces(
@@ -813,6 +1049,17 @@ impl MlStore {
             .get_faces_for_given_file_id(file_upload_id)?)
     }
 
+    pub fn get_face_boxes_for_file_ids(
+        &self,
+        file_ids: Vec<i64>,
+        hidden_people: HashSet<String>,
+    ) -> Result<HashMap<i64, ImageFaceBoxes>, MlDbError> {
+        Ok(self
+            .inner
+            .db()
+            .get_face_boxes_for_file_ids(&file_ids, &hidden_people)?)
+    }
+
     pub fn get_errored_file_ids(&self) -> Result<Vec<i64>, MlDbError> {
         Ok(self
             .inner
@@ -1031,6 +1278,10 @@ impl MlStore {
         Ok(self.inner.remove_person(&person_id)?)
     }
 
+    pub fn ungroup_person(&self, person_id: String) -> Result<(), MlDbError> {
+        Ok(self.inner.ungroup_person(&person_id)?)
+    }
+
     pub fn assign_cluster_to_person(
         &self,
         person_id: String,
@@ -1178,9 +1429,8 @@ impl MlStore {
 
 #[cfg(test)]
 mod tests {
-    use ente_vecdb::VecDbError;
-
     use ente_core::http;
+    use ente_vecdb::VecDbError;
 
     use super::{FillOutcome, FillReport, MlDbError, ml_data, ml_db, ml_store};
 
@@ -1293,7 +1543,7 @@ mod tests {
 
         use tempfile::tempdir;
 
-        use super::{FaceRow, MlStore};
+        use super::{FaceRow, MlStore, VectorPrecision};
 
         fn expect_ok<T>(result: Result<T, MlDbError>) -> T {
             match result {
@@ -1304,6 +1554,7 @@ mod tests {
                         | MlDbError::Index { message }
                         | MlDbError::StaleClusteringRun { message }
                         | MlDbError::Forbidden { message }
+                        | MlDbError::Network { message }
                         | MlDbError::Other { message } => message,
                     };
                     panic!("unexpected MlDbError: {message}");
@@ -1313,7 +1564,10 @@ mod tests {
 
         let directory = tempdir().unwrap();
         let path = directory.path().join("ente.ml.db");
-        let store = expect_ok(MlStore::open(path.to_string_lossy().into_owned()));
+        let store = expect_ok(MlStore::open(
+            path.to_string_lossy().into_owned(),
+            VectorPrecision::Int8,
+        ));
 
         let mut embedding = vec![0.0_f64; ml_store::CLUSTER_CENTROID_DIMENSIONS];
         embedding[0] = 1.0;

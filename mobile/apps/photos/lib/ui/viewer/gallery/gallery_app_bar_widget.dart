@@ -5,9 +5,9 @@ import "package:ente_components/ente_components.dart";
 import "package:ente_components/hugeicons.dart";
 import 'package:ente_pure_utils/ente_pure_utils.dart';
 import "package:ente_strings/ente_strings.dart";
-import 'package:flutter/material.dart';
 import "package:local_auth/local_auth.dart";
 import 'package:logging/logging.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:photos/core/configuration.dart';
 import "package:photos/core/constants.dart";
 import 'package:photos/core/event_bus.dart';
@@ -89,6 +89,7 @@ class GalleryAppBarWidget extends StatefulWidget {
     MagicSortType magicSortType = MagicSortType.mostRelevant,
     PreferredSizeWidget? bottom,
     bool showOverflowMenu = true,
+    bool showPlaceMap = false,
   }) {
     assert(
       cover == null ||
@@ -117,6 +118,7 @@ class GalleryAppBarWidget extends StatefulWidget {
         magicSortType: magicSortType,
         bottom: bottom,
         showOverflowMenu: showOverflowMenu,
+        showPlaceMap: showPlaceMap,
       ),
       geometryBuilder: (context) => _resolveSliverGeometry(
         context,
@@ -200,6 +202,7 @@ class GalleryAppBarWidget extends StatefulWidget {
   final MagicSortType magicSortType;
   final PreferredSizeWidget? bottom;
   final bool showOverflowMenu;
+  final bool showPlaceMap;
 
   const GalleryAppBarWidget._(
     this.type,
@@ -219,6 +222,7 @@ class GalleryAppBarWidget extends StatefulWidget {
     required this.magicSortType,
     this.bottom,
     required this.showOverflowMenu,
+    required this.showPlaceMap,
   });
 
   @override
@@ -411,7 +415,7 @@ class _GalleryAppBarWidgetState extends State<GalleryAppBarWidget> {
             tooltip: strings.slideshow,
             onTap: _startAlbumSlideshow,
           ),
-          if (galleryType.showMap())
+          if (galleryType.showMap() || widget.showPlaceMap)
             AlbumCoverActionButton(
               icon: HugeIcons.strokeRoundedMapsLocation02,
               tooltip: strings.map,
@@ -1077,13 +1081,9 @@ class _GalleryAppBarWidgetState extends State<GalleryAppBarWidget> {
           AlbumPopupAction.castAlbum,
           strings.castAlbum,
           HugeIcon(
-            icon:
-                !flagService.enableMultiCast &&
-                    castService.getActiveSessions().isNotEmpty
-                ? HugeIcons.strokeRoundedTvSmart
-                : (onCover
-                      ? HugeIcons.strokeRoundedAirplayLine
-                      : HugeIcons.strokeRoundedTv02),
+            icon: onCover
+                ? HugeIcons.strokeRoundedAirplayLine
+                : HugeIcons.strokeRoundedTv02,
             size: IconSizes.small,
           ),
         ),
@@ -1385,6 +1385,7 @@ class _GalleryAppBarWidgetState extends State<GalleryAppBarWidget> {
         MaterialPageRoute(
           builder: (context) => MapScreen(
             isLocalOnlyContext: widget.deviceCollection != null,
+            flyToFiles: widget.showPlaceMap,
             filesFutureFn: () async {
               if (widget.deviceCollection != null) {
                 return await _loadAllGalleryFiles() ?? [];

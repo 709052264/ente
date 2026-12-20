@@ -26,7 +26,7 @@ Future<Map<int, EnteFile>> getFilesAndMapForMemories({
   final sourceFiles = uploadRows == null
       ? await SearchService.instance.getAllFilesForSearch()
       : await applyDBFilters(
-          uploadRows.sorted(_newestFirst),
+          uploadRows.sorted(_galleryOrder),
           DBFilterOptions(dedupeUploadID: true),
         );
   final skippedCollectionIDs = {
@@ -95,7 +95,8 @@ Future<Map<int, EnteFile>> getFilesAndMapForMemories({
   for (final file in candidateFiles) {
     final localIntId = useLocalIntIds ? localIdToIntId[file.localID] : null;
     final mappedFile = localIntId != null
-        ? file.copyWith(generatedID: localIntId)
+        ? (file.copyWith(generatedID: localIntId)
+            ..localDateTime = file.localDateTime)
         : file;
     final key = useLocalIntIds
         ? localIntId
@@ -109,42 +110,20 @@ Future<Map<int, EnteFile>> getFilesAndMapForMemories({
   return allFileIdsToFile;
 }
 
-int _newestFirst(EnteFile a, EnteFile b) {
-  final aTime = a.creationTime;
-  final bTime = b.creationTime;
-  if (aTime != bTime) {
-    if (aTime == null) return 1;
-    if (bTime == null) return -1;
-    return bTime.compareTo(aTime);
-  }
+int _galleryOrder(EnteFile a, EnteFile b) {
+  final byTime = (b.localDateTime ?? b.creationTime ?? 0).compareTo(
+    a.localDateTime ?? a.creationTime ?? 0,
+  );
+  if (byTime != 0) return byTime;
+  final byModification = (b.modificationTime ?? 0).compareTo(
+    a.modificationTime ?? 0,
+  );
+  if (byModification != 0) return byModification;
   return (b.generatedID ?? 0).compareTo(a.generatedID ?? 0);
 }
 
-const _junkAlbumNames = {
-  'screenshot',
-  'whatsapp',
-  'telegram',
-  'download',
-  'facebook',
-  'instagram',
-  'messenger',
-  'twitter',
-  'reddit',
-  'discord',
-  'signal',
-  'viber',
-  'wechat',
-  'line',
-  'meme',
-  'internet',
-  'saved images',
-  'document',
-};
-
-bool isJunkAlbumName(String? name) {
-  final lowercased = name?.toLowerCase();
-  return lowercased != null && _junkAlbumNames.any(lowercased.contains);
-}
+bool isJunkAlbumName(String? name) =>
+    name != null && rust.isJunkAlbumName(name: name.toLowerCase());
 
 Set<String> _screenshotNames(Iterable<String?> names) => {
   for (final name in names.nonNulls.toSet())

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/ente/museum/pkg/controller/access"
+	"maps"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -26,7 +27,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"github.com/aws/aws-sdk-go/aws"
 	"github.com/aws/aws-sdk-go/service/s3"
 	"github.com/ente/museum/ente"
 	"github.com/ente/museum/pkg/repo"
@@ -251,6 +251,8 @@ func (c *FileController) create(ctx *gin.Context, userID int64, file ente.File, 
 		}
 		return file, stacktrace.Propagate(err, "")
 	}
+	c.S3Config.RecordUploadProgress(buckets.File)
+	c.S3Config.RecordUploadProgress(buckets.Thumbnail)
 	if usage == fileSize+thumbnailSize && app == ente.Photos {
 		go c.maybeSendFirstUploadEmail(file.OwnerID, userAgent)
 	}
@@ -283,7 +285,7 @@ func (c *FileController) Update(ctx context.Context, userID int64, file ente.Fil
 	if err != nil {
 		return response, stacktrace.Propagate(err, "")
 	}
-	if ownerID != userID || (fileApp != "" && fileApp != app) {
+	if ownerID != userID || fileApp != app {
 		return response, stacktrace.Propagate(ente.ErrPermissionDenied, "")
 	}
 	file.OwnerID = ownerID
@@ -366,6 +368,12 @@ func (c *FileController) Update(ctx context.Context, userID int64, file ente.Fil
 		repo.FileObjectBuckets{File: fileObject.bucket, Thumbnail: thumbnailObject.bucket})
 	if err != nil {
 		return response, stacktrace.Propagate(err, "")
+	}
+	if existingFileObjectKey != file.File.ObjectKey {
+		c.S3Config.RecordUploadProgress(fileObject.bucket)
+	}
+	if existingThumbnailObjectKey != file.Thumbnail.ObjectKey {
+		c.S3Config.RecordUploadProgress(thumbnailObject.bucket)
 	}
 	response.ID = file.ID
 	response.UpdationTime = file.UpdationTime
@@ -453,7 +461,14 @@ func (c *FileController) GetUploadURLWithMetadata(ctx context.Context, userID in
 	if err != nil {
 		return ente.UploadURL{}, stacktrace.Propagate(err, "")
 	}
+	c.recordUploadActivity(ctx, userID)
 	return url, nil
+}
+
+func (c *FileController) recordUploadActivity(ctx context.Context, userID int64) {
+	if ctx.Err() == nil && c.S3Config.CanFailoverHotStorage() {
+		c.S3Config.RecordUploadActivity(gTime.Now(), userID)
+	}
 }
 
 func (c *FileController) GetFileURL(ctx *gin.Context, userID int64, fileID int64) (string, error) {
@@ -557,8 +572,8 @@ func (c *FileController) getSignedURLForCollectionObject(ctx *gin.Context, colle
 }
 
 func (c *FileController) getSignedURLFromObjectAndDCs(ctx *gin.Context, s3Object ente.S3ObjectKey, dcs []string, objType ente.ObjectType) (string, error) {
-	primary, secondary := c.S3Config.GetHotDataCenter(), c.S3Config.GetSecondaryHotDataCenter()
-	if isCliRequest(ctx) && secondary == c.S3Config.GetHotWasabiDC() {
+	primary, secondary := c.S3Config.GetHotDataCenters()
+	if isCliRequest(ctx) && secondary == c.S3Config.GetHotWasabiDC() && !c.S3Config.HasHotStorageFailedOver() {
 		primary, secondary = secondary, primary
 	}
 	for _, dc := range []string{primary, secondary} {
@@ -641,9 +656,7 @@ func (c *FileController) GetFileInfo(ctx *gin.Context, userID int64, fileIDs []i
 			return nil, stacktrace.Propagate(err, "Failed to update the size info in files")
 		}
 
-		for id, fileInfo := range fileInfoResponseFromObjectKeys {
-			fileInfoResponse[id] = fileInfo
-		}
+		maps.Copy(fileInfoResponse, fileInfoResponseFromObjectKeys)
 	}
 	missedFileIDs := make([]int64, 0)
 	for _, fileID := range fileIDs {
@@ -705,7 +718,7 @@ func (c *FileController) UpdateThumbnail(ctx *gin.Context, fileID int64, newThum
 	if err != nil {
 		return stacktrace.Propagate(err, "")
 	}
-	if ownerID != userID || (fileApp != "" && fileApp != app) {
+	if ownerID != userID || fileApp != app {
 		return stacktrace.Propagate(ente.ErrPermissionDenied, "")
 	}
 	existingThumbnailObject, err := c.ObjectRepo.GetObject(fileID, ente.THUMBNAIL)
@@ -746,6 +759,9 @@ func (c *FileController) UpdateThumbnail(ctx *gin.Context, fileID int64, newThum
 	err = c.FileRepo.UpdateThumbnail(ctx, fileID, userID, newThumbnail, newThumbnailSize, diff, oldObject, app, thumbnailObject.bucket)
 	if err != nil {
 		return stacktrace.Propagate(err, "")
+	}
+	if oldObject != nil {
+		c.S3Config.RecordUploadProgress(thumbnailObject.bucket)
 	}
 	return nil
 }
@@ -890,9 +906,9 @@ func (c *FileController) getPreSignedURLForDC(objectKey string, dc string, objTy
 		Bucket: c.S3Config.GetBucket(dc),
 		Key:    &objectKey,
 	}
-	input.ResponseContentDisposition = aws.String("attachment")
+	input.ResponseContentDisposition = new("attachment")
 	if objType == ente.FILE || objType == ente.THUMBNAIL {
-		input.ResponseContentType = aws.String("application/octet-stream")
+		input.ResponseContentType = new("application/octet-stream")
 	}
 	r, _ := s3Client.GetObjectRequest(input)
 	return r.Presign(PreSignedRequestValidityDuration)
@@ -925,7 +941,7 @@ func (c *FileController) getUploadedObjectForCollection(ctx context.Context, obj
 	s3Client := c.S3Config.GetS3Client(bucketID)
 	bucket := c.S3Config.GetBucket(bucketID)
 	var head *s3.HeadObjectOutput
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		head, err = s3Client.HeadObjectWithContext(ctx, &s3.HeadObjectInput{
 			Key:    &objectKey,
 			Bucket: bucket,
@@ -966,7 +982,7 @@ func (c *FileController) handleDuplicateObject(ctx *gin.Context, file ente.File,
 		if err != nil {
 			return file, stacktrace.Propagate(err, "")
 		}
-		if existingApp != "" && existingApp != app {
+		if existingApp != app {
 			return file, stacktrace.Propagate(ente.ErrPermissionDenied, "file app does not match request app")
 		}
 		if isPublicCollection {
@@ -1135,9 +1151,9 @@ func (c *FileController) GetMultipartUploadURLs(ctx context.Context, userID int6
 		return ente.MultipartUploadURLs{}, stacktrace.Propagate(err, "")
 	}
 	defer release()
-	s3Client := c.S3Config.GetHotS3Client()
 	dc := c.S3Config.GetHotDataCenter()
-	bucket := c.S3Config.GetHotBucket()
+	s3Client := c.S3Config.GetS3Client(dc)
+	bucket := c.S3Config.GetBucket(dc)
 	objectKey := strconv.FormatInt(userID, 10) + "/" + uuid.NewString()
 	r, err := s3Client.CreateMultipartUpload(&s3.CreateMultipartUploadInput{
 		Bucket: bucket,
@@ -1162,8 +1178,8 @@ func (c *FileController) GetMultipartUploadURLs(ctx context.Context, userID int6
 	multipartUploadURLs := ente.MultipartUploadURLs{ObjectKey: objectKey}
 	validity := ente.MultipartUploadURLValidity
 	urls := make([]string, 0)
-	for i := 0; i < count; i++ {
-		url, err := c.getPartURL(*s3Client, objectKey, int64(i+1), r.UploadId, nil, nil, validity)
+	for i := range count {
+		url, err := c.getPartURL(s3Client, bucket, objectKey, int64(i+1), r.UploadId, nil, nil, validity)
 		if err != nil {
 			return multipartUploadURLs, stacktrace.Propagate(err, "")
 		}
@@ -1171,7 +1187,7 @@ func (c *FileController) GetMultipartUploadURLs(ctx context.Context, userID int6
 	}
 	multipartUploadURLs.PartURLs = urls
 	r2, _ := s3Client.CompleteMultipartUploadRequest(&s3.CompleteMultipartUploadInput{
-		Bucket:   c.S3Config.GetHotBucket(),
+		Bucket:   bucket,
 		Key:      &objectKey,
 		UploadId: r.UploadId,
 	})
@@ -1228,15 +1244,16 @@ func (c *FileController) GetMultipartUploadURLWithMetadata(ctx context.Context, 
 		return ente.MultipartUploadURLs{}, stacktrace.Propagate(err, "")
 	}
 	defer release()
-	s3Client := c.S3Config.GetHotS3Client()
 	dc := c.S3Config.GetHotDataCenter()
-	bucket := c.S3Config.GetHotBucket()
+	s3Client := c.S3Config.GetS3Client(dc)
+	bucket := c.S3Config.GetBucket(dc)
 	objectKey := strconv.FormatInt(userID, 10) + "/" + uuid.NewString()
-	r, err := s3Client.CreateMultipartUpload(&s3.CreateMultipartUploadInput{
+	r, err := s3Client.CreateMultipartUploadWithContext(ctx, &s3.CreateMultipartUploadInput{
 		Bucket: bucket,
 		Key:    &objectKey,
 	})
 	if err != nil {
+		c.recordUploadActivity(ctx, userID)
 		return ente.MultipartUploadURLs{}, stacktrace.Propagate(err, "")
 	}
 	if err := c.ObjectCleanupCtrl.AddTempObject(ente.TempObject{
@@ -1255,14 +1272,14 @@ func (c *FileController) GetMultipartUploadURLWithMetadata(ctx context.Context, 
 	multipartUploadURLs := ente.MultipartUploadURLs{ObjectKey: objectKey}
 	validity := ente.MultipartUploadURLValidity
 	urls := make([]string, 0, partCount)
-	for i := 0; i < partCount; i++ {
+	for i := range partCount {
 		partNumber := int64(i + 1)
 		length := partLengths[i]
 		var checksum *string
 		if normalizedChecksums != nil {
 			checksum = &normalizedChecksums[i]
 		}
-		url, err := c.getPartURL(*s3Client, objectKey, partNumber, r.UploadId, &length, checksum, validity)
+		url, err := c.getPartURL(s3Client, bucket, objectKey, partNumber, r.UploadId, &length, checksum, validity)
 		if err != nil {
 			return multipartUploadURLs, stacktrace.Propagate(err, "")
 		}
@@ -1270,7 +1287,7 @@ func (c *FileController) GetMultipartUploadURLWithMetadata(ctx context.Context, 
 	}
 	multipartUploadURLs.PartURLs = urls
 	r2, _ := s3Client.CompleteMultipartUploadRequest(&s3.CompleteMultipartUploadInput{
-		Bucket:   c.S3Config.GetHotBucket(),
+		Bucket:   bucket,
 		Key:      &objectKey,
 		UploadId: r.UploadId,
 	})
@@ -1279,12 +1296,13 @@ func (c *FileController) GetMultipartUploadURLWithMetadata(ctx context.Context, 
 		return multipartUploadURLs, stacktrace.Propagate(err, "")
 	}
 	multipartUploadURLs.CompleteURL = url
+	c.recordUploadActivity(ctx, userID)
 	return multipartUploadURLs, nil
 }
 
-func (c *FileController) getPartURL(s3Client s3.S3, objectKey string, partNumber int64, uploadID *string, contentLength *int64, contentMD5 *string, validity gTime.Duration) (string, error) {
+func (c *FileController) getPartURL(s3Client s3.S3, bucket *string, objectKey string, partNumber int64, uploadID *string, contentLength *int64, contentMD5 *string, validity gTime.Duration) (string, error) {
 	input := &s3.UploadPartInput{
-		Bucket:     c.S3Config.GetHotBucket(),
+		Bucket:     bucket,
 		Key:        &objectKey,
 		UploadId:   uploadID,
 		PartNumber: &partNumber,
@@ -1320,7 +1338,7 @@ func calculateMultipartPartCount(contentLength int64, partLength int64) int {
 func computePartLengths(contentLength int64, partLength int64, partCount int) []int64 {
 	lengths := make([]int64, partCount)
 	remaining := contentLength
-	for i := 0; i < partCount; i++ {
+	for i := range partCount {
 		length := partLength
 		if remaining < partLength || i == partCount-1 {
 			length = remaining

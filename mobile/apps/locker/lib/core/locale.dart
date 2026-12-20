@@ -1,8 +1,9 @@
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Enable languages once at least 90% of this app's strings are translated.
 const List<Locale> appSupportedLocales = <Locale>[
+  Locale('ca'),
   Locale('cs'),
   Locale('de'),
   Locale('en'),

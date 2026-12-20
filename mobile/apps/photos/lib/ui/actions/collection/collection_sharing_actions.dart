@@ -3,8 +3,8 @@ import "dart:async";
 import 'package:ente_components/ente_components.dart';
 import 'package:ente_pure_utils/ente_pure_utils.dart' hide isValidEmail;
 import "package:ente_strings/ente_strings.dart";
-import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:photos/core/configuration.dart';
 import "package:photos/core/errors.dart";
 import "package:photos/core/network/api_response.dart";
@@ -14,6 +14,7 @@ import 'package:photos/gateways/users/users_gateway.dart';
 import 'package:photos/models/button_result.dart';
 import 'package:photos/models/collection/collection.dart';
 import 'package:photos/models/file/file.dart';
+import 'package:photos/models/file/local_date_time.dart';
 import 'package:photos/models/files_split.dart';
 import "package:photos/models/metadata/collection_magic.dart";
 import "package:photos/models/metadata/common_keys.dart";
@@ -141,15 +142,11 @@ class CollectionActions {
     late final Collection newCollection;
     try {
       logger.info("creating album for sharing files");
-      final EnteFile fileWithMinCreationTime = files.reduce(
-        (a, b) => (a.creationTime ?? 0) < (b.creationTime ?? 0) ? a : b,
-      );
-      final EnteFile fileWithMaxCreationTime = files.reduce(
-        (a, b) => (a.creationTime ?? 0) > (b.creationTime ?? 0) ? a : b,
-      );
+      final captureTimes = files.map((file) => file.captureWallClock).toList()
+        ..sort();
       final String dummyName = getNameForDateRange(
-        fileWithMinCreationTime.creationTime!,
-        fileWithMaxCreationTime.creationTime!,
+        wallClockDateTime(captureTimes.first),
+        wallClockDateTime(captureTimes.last),
       );
       final CreateRequest req = await collectionsService
           .buildCollectionCreateRequest(

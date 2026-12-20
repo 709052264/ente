@@ -6,9 +6,9 @@ import "package:ente_components/hugeicons.dart";
 import "package:ente_pure_utils/ente_pure_utils.dart";
 import "package:ente_strings/ente_strings.dart";
 import "package:flutter/foundation.dart" show ValueListenable;
-import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:logging/logging.dart";
+import "package:material_ui/material_ui.dart";
 import "package:media_extension/media_extension.dart";
 import "package:media_extension/media_extension_action_types.dart";
 import "package:photo_manager/photo_manager.dart";
@@ -61,6 +61,7 @@ import "package:photos/ui/viewer/gallery/state/gallery_files_inherited_widget.da
 import "package:photos/ui/viewer/gallery/state/selection_state.dart";
 import "package:photos/ui/viewer/gallery/swipe_selection_wrapper.dart";
 import "package:photos/ui/viewer/search/search_suggestions.dart";
+import "package:photos/utils/file_sort_util.dart";
 
 typedef _PickerSearchResults = ({
   List<EnteFile> files,
@@ -730,9 +731,7 @@ class _PickerState extends State<_Picker> with WidgetsBindingObserver {
             if (result.type() == ResultType.shared ||
                 result.type() == ResultType.file ||
                 result.type() == ResultType.faces) {
-              files.sort(
-                (a, b) => (b.creationTime ?? 0).compareTo(a.creationTime ?? 0),
-              );
+              sortFilesByGalleryTime(files);
             }
             if (result.type() == ResultType.file) {
               fileMatches = [...fileMatches, ...files];

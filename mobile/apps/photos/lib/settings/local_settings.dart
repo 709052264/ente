@@ -54,6 +54,23 @@ enum DeletePreference {
   }
 }
 
+enum ShareMode {
+  withoutMetadata("without_metadata"),
+  original("original");
+
+  const ShareMode(this._serializedValue);
+
+  final String _serializedValue;
+
+  static ShareMode? _fromSerializedValue(String? value) {
+    return switch (value) {
+      "without_metadata" => withoutMetadata,
+      "original" => original,
+      _ => null,
+    };
+  }
+}
+
 class LocalSettings {
   static const kCollectionSortPref = "collection_sort_pref";
   static const kGalleryGroupType = "gallery_group_type";
@@ -107,13 +124,12 @@ class LocalSettings {
   static const _kAutoMergeThresholdOverride = "ml_debug.auto_merge_threshold";
   static const _kDefaultClusteringDistanceOverride =
       "ml_debug.default_clustering_distance";
-  static const _kRunMLDuringInteractionOverride =
-      "ml_debug.run_ml_during_interaction";
   static const _kAppMode = "ls.app_mode";
   static const _kShowLocalGalleryModeOption = "ls.show_offline_mode_option";
   static const _kLocalGalleryOnboardingPending =
       "ls.local_gallery_onboarding_pending";
   static const _kDeletePreference = "delete_preference";
+  static const _kShareModeDefault = "share_mode_default_v2";
   static const _kSharedPhotoLocationWarningDismissed =
       "shared_photo_location_warning_dismissed";
   static const _kMediaManagementHintDeleteAttempts =
@@ -411,13 +427,6 @@ class LocalSettings {
 
   Future<void> togglePetRecognition() async {
     await _prefs.setBool(_kPetRecognitionEnabled, !petRecognitionEnabled);
-  }
-
-  bool get runMLDuringInteractionOverride =>
-      _prefs.getBool(_kRunMLDuringInteractionOverride) ?? isLocalGalleryMode;
-
-  Future<void> setRunMLDuringInteractionOverride(bool value) async {
-    await _prefs.setBool(_kRunMLDuringInteractionOverride, value);
   }
 
   Future<bool> setSmartMemories(bool value) async {
@@ -767,6 +776,17 @@ class LocalSettings {
       await _prefs.remove(_kDeletePreference);
     } else {
       await _prefs.setString(_kDeletePreference, preference._serializedValue);
+    }
+  }
+
+  ShareMode? getShareModeDefault() =>
+      ShareMode._fromSerializedValue(_prefs.getString(_kShareModeDefault));
+
+  Future<void> setShareModeDefault(ShareMode? mode) async {
+    if (mode == null) {
+      await _prefs.remove(_kShareModeDefault);
+    } else {
+      await _prefs.setString(_kShareModeDefault, mode._serializedValue);
     }
   }
 

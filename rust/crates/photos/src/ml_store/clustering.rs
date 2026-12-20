@@ -7,7 +7,8 @@ use super::{CLUSTER_CENTROID_DIMENSIONS, Error, MlStore, Result};
 use crate::face_clustering::{
     ClusterMean, Face, IncrementalFace, cluster_incrementally, new_cluster_id, recluster,
 };
-use crate::ml_db::vector_encoding::{decode_evector, encode_evector};
+use crate::ml_db::VectorPrecision;
+use crate::ml_db::vector_encoding::{decode_vector, encode_vector};
 use crate::ml_db::{ClusterSummary, try_file_id_from_face_id};
 
 const BUCKET_SIZE: usize = 10_000;
@@ -72,6 +73,48 @@ impl FaceClusteringRun {
             }
         }
     }
+}
+
+pub(super) fn cluster_in_memory(
+    faces: Vec<IncrementalFace>,
+    distance_threshold: f64,
+) -> HashMap<String, String> {
+    let unclustered_faces = faces
+        .iter()
+        .filter(|face| face.cluster_id.is_none())
+        .count();
+    let mut run = FaceClusteringRun {
+        plan: FaceClusteringPlan {
+            faces: faces.len(),
+            unclustered_faces,
+            missing_files: 0,
+            invalid_faces: 0,
+        },
+        epoch: 0,
+        stale: false,
+        next_offset: (unclustered_faces > 0).then_some(0),
+        faces,
+        cluster_means: HashMap::new(),
+        distance_threshold,
+        bucket_size: BUCKET_SIZE,
+        bucket_step: BUCKET_STEP,
+    };
+    while let Some(bucket) = run.next_bucket() {
+        let clustering = cluster_incrementally(
+            run.faces[bucket.clone()].to_vec(),
+            run.distance_threshold,
+            &run.cluster_means,
+        );
+        run.record(bucket, &clustering.assignments);
+        run.cluster_means.extend(clustering.means);
+    }
+    run.faces
+        .into_iter()
+        .filter_map(|face| {
+            face.cluster_id
+                .map(|cluster_id| (face.face.face_id, cluster_id))
+        })
+        .collect()
 }
 
 impl MlStore {
@@ -253,7 +296,7 @@ impl MlStore {
     }
 }
 
-fn check_distance_threshold(distance_threshold: f64) -> Result<()> {
+pub(super) fn check_distance_threshold(distance_threshold: f64) -> Result<()> {
     if distance_threshold.is_finite() {
         Ok(())
     } else {
@@ -269,19 +312,17 @@ pub(super) fn is_clusterable(embedding: &[f32]) -> bool {
 }
 
 pub(super) fn clusterable_embedding(embedding: &[u8]) -> Option<Vec<f32>> {
-    decode_evector(embedding)
+    decode_vector(embedding)
         .ok()
-        .map(|values| values.into_iter().map(|value| value as f32).collect())
-        .filter(|embedding: &Vec<f32>| is_clusterable(embedding))
+        .filter(|embedding| is_clusterable(embedding))
 }
 
 pub(super) fn summaries(means: &HashMap<String, ClusterMean>) -> HashMap<String, ClusterSummary> {
     means
         .iter()
         .map(|(cluster_id, mean)| {
-            let values: Vec<f64> = mean.mean.iter().copied().map(f64::from).collect();
             let summary = ClusterSummary {
-                avg: encode_evector(&values),
+                avg: encode_vector(&mean.mean, VectorPrecision::Float32),
                 count: mean.count as i64,
             };
             (cluster_id.clone(), summary)

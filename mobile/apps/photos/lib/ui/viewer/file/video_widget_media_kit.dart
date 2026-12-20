@@ -3,8 +3,8 @@ import "dart:io";
 
 import "package:ente_photos_platform/ente_photos_platform.dart";
 import "package:ente_strings/ente_strings.dart";
-import "package:flutter/material.dart";
 import "package:logging/logging.dart";
+import "package:material_ui/material_ui.dart";
 import "package:media_kit/media_kit.dart";
 import "package:media_kit_video/media_kit_video.dart";
 import "package:photos/core/constants.dart";
@@ -39,6 +39,7 @@ class VideoWidgetMediaKit extends StatefulWidget {
   final FullScreenRequestCallback? playbackCallback;
   final Function(bool)? shouldDisableScroll;
   final bool isFromMemories;
+  final double? posterAspect;
   final bool isActive;
   final bool? isAudioMutedOverride;
   final File? preview;
@@ -53,6 +54,7 @@ class VideoWidgetMediaKit extends StatefulWidget {
     this.playbackCallback,
     this.shouldDisableScroll,
     this.isFromMemories = false,
+    this.posterAspect,
     required this.isActive,
     this.isAudioMutedOverride,
     this.preview,
@@ -297,6 +299,7 @@ class _VideoWidgetMediaKitState extends State<VideoWidgetMediaKit>
                 transformationController: _transformationController,
                 onInteractionLockChanged: _onInteractionLockChanged,
                 isFromMemories: widget.isFromMemories,
+                posterAspect: widget.posterAspect,
                 isPreviewPlayer: widget.selectedPreview,
                 playbackSpeed: widget.playbackSpeed,
               )

@@ -3,8 +3,8 @@ import 'dart:async';
 import "package:ente_components/ente_components.dart";
 import "package:ente_components/hugeicons.dart";
 import "package:ente_strings/ente_strings.dart";
-import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:photos/core/configuration.dart';
 import 'package:photos/core/event_bus.dart';
 import "package:photos/db/files_db.dart";
@@ -27,6 +27,7 @@ import 'package:photos/ui/viewer/gallery/state/gallery_files_inherited_widget.da
 import "package:photos/ui/viewer/people/cluster_page.dart";
 import "package:photos/ui/viewer/people/person_face_widget.dart";
 import "package:photos/utils/dialog_util.dart";
+import "package:photos/utils/file_sort_util.dart";
 
 class ClusterAppBar extends StatefulWidget {
   static GalleryAppBarConfig sliverConfig(
@@ -323,9 +324,7 @@ class _AppBarWidgetState extends State<ClusterAppBar> {
               .getFileIDToFileFromIDs(biggestClusterFileIDs)
               .then((mapping) => mapping.values.toList());
           // Keep the replacement gallery in newest-first order.
-          biggestClusterFiles.sort(
-            (a, b) => b.creationTime!.compareTo(a.creationTime!),
-          );
+          sortFilesByGalleryTime(biggestClusterFiles);
 
           userConfirmed = true;
         } catch (e, s) {

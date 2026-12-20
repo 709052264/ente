@@ -9,13 +9,13 @@ import "package:ente_pure_utils/ente_pure_utils.dart";
 import "package:ente_strings/ente_strings.dart";
 import "package:ente_ui/components/loading_widget.dart";
 import "package:figma_squircle/figma_squircle.dart";
-import "package:flutter/material.dart";
 import "package:flutter/rendering.dart";
 import "package:flutter/services.dart";
 import "package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart"
     show PlatformInt64;
 import "package:flutter_secure_storage/flutter_secure_storage.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
 import "package:package_info_plus/package_info_plus.dart";
 import "package:path_provider_platform_interface/path_provider_platform_interface.dart";
 import "package:photos/core/cache/thumbnail_in_memory_cache.dart";
@@ -55,7 +55,8 @@ import "package:photos/services/favorites_service.dart";
 import "package:photos/services/ignored_files_service.dart";
 import "package:photos/services/machine_learning/face_ml/person/person_service.dart";
 import "package:photos/settings/local_settings.dart";
-import "package:photos/src/rust/api/ml_db_api.dart" show MlStore;
+import "package:photos/src/rust/api/ml_db_api.dart"
+    show MlStore, VectorPrecision;
 import "package:photos/src/rust/frb_generated.dart";
 import "package:photos/ui/collections/album/row_item.dart";
 import "package:photos/ui/collections/collection_list_page.dart";
@@ -1501,13 +1502,15 @@ class _LocalTimeRustApi extends Fake implements EntePhotosRustApi {
     required int creationTime,
     String? localDateTime,
     required int utcOffsetSeconds,
-  }) => creationTime;
+  }) => creationTime + utcOffsetSeconds * Duration.microsecondsPerSecond;
 }
 
 class _FakePhotosRustApi extends _LocalTimeRustApi {
   @override
-  Future<MlStore> crateApiMlDbApiMlStoreOpen({required String path}) async =>
-      _FakeMlStore();
+  Future<MlStore> crateApiMlDbApiMlStoreOpen({
+    required String path,
+    required VectorPrecision precision,
+  }) async => _FakeMlStore();
 }
 
 class _FakeMlStore extends Fake implements MlStore {

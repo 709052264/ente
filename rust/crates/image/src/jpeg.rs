@@ -1,7 +1,7 @@
 use std::{
     borrow::Cow,
     fs::File,
-    io::Read,
+    io::{BufRead, Read, Seek},
     mem,
     sync::{
         LazyLock,
@@ -20,7 +20,7 @@ use zune_jpeg::{
 use crate::{
     BoundedDecodeOptions, BoundedDecodedImage, Dimensions, ImageError, ImageInput, ImageResult,
     bounded::{
-        MAX_SOURCE_PIXELS, OrientedOutput, OrientedRows, Placement, oriented_output,
+        MAX_SOURCE_PIXELS, OrientedOutput, OrientedRows, Placement, oriented_output, output_buffer,
         target_dimensions, too_large,
     },
     color_management::IccConverter,
@@ -29,8 +29,11 @@ use crate::{
 };
 
 mod bands;
+mod prescan;
 
 pub(crate) const SIGNATURE: &[u8] = b"\xff\xd8\xff";
+pub(crate) const MULTIBAND_UNSUPPORTED: &str =
+    "JPEG MultiBand channels have no defined RGB mapping";
 const START_OF_IMAGE: &[u8] = b"\xff\xd8";
 const END_OF_IMAGE: &[u8] = b"\xff\xd9";
 const MAX_STRIPE_ROWS: usize = 36;
@@ -73,24 +76,40 @@ struct Scan {
 pub(crate) fn decode(
     input: ImageInput<'_>,
     options: BoundedDecodeOptions,
+    reusable: Vec<u8>,
 ) -> ImageResult<BoundedDecodedImage> {
     match input {
         ImageInput::Bytes(bytes) => {
             let scan = read_scan(bytes)?;
             let end = scan.data_end;
             if bytes[end..].starts_with(END_OF_IMAGE) {
-                return decode_bytes(&bytes[..end + END_OF_IMAGE.len()], &scan, 0, options);
+                return decode_bytes(
+                    &bytes[..end + END_OF_IMAGE.len()],
+                    &scan,
+                    0,
+                    options,
+                    reusable,
+                );
             }
+            let reusable =
+                within_budget(reusable, input_bytes(end as u64), options.max_memory_bytes);
             let mut terminated = input_buffer(end as u64, options.max_memory_bytes)?;
             terminated.extend_from_slice(&bytes[..end]);
             terminated.extend_from_slice(END_OF_IMAGE);
-            decode_bytes(&terminated, &scan, terminated.capacity() as u64, options)
+            decode_bytes(
+                &terminated,
+                &scan,
+                terminated.capacity() as u64,
+                options,
+                reusable,
+            )
         }
         ImageInput::Path(path) => {
             let read_error =
                 |error| ImageError::Decode(format!("failed to read image file '{path}': {error}"));
             let file = File::open(path).map_err(read_error)?;
             let length = file.metadata().map_err(read_error)?.len();
+            let reusable = within_budget(reusable, input_bytes(length), options.max_memory_bytes);
             let mut bytes = input_buffer(length, options.max_memory_bytes)?;
             file.take(length)
                 .read_to_end(&mut bytes)
@@ -98,16 +117,39 @@ pub(crate) fn decode(
             let scan = read_scan(&bytes)?;
             bytes.truncate(scan.data_end);
             bytes.extend_from_slice(END_OF_IMAGE);
-            decode_bytes(&bytes, &scan, bytes.capacity() as u64, options)
+            decode_bytes(&bytes, &scan, bytes.capacity() as u64, options, reusable)
         }
     }
 }
 
-fn input_buffer(input_bytes: u64, max_memory_bytes: u64) -> ImageResult<Vec<u8>> {
-    let length = input_bytes.saturating_add(END_OF_IMAGE.len() as u64);
-    if length.saturating_add(HEADER_PARSING_BYTES) > max_memory_bytes {
+pub(crate) fn repair_missing_end_marker(bytes: &mut Vec<u8>) -> bool {
+    if !bytes.starts_with(SIGNATURE)
+        || !read_scan(bytes).is_ok_and(|scan| scan.data_end == bytes.len())
+    {
+        return false;
+    }
+    bytes.extend_from_slice(END_OF_IMAGE);
+    true
+}
+
+fn input_bytes(file_bytes: u64) -> u64 {
+    file_bytes
+        .saturating_add(END_OF_IMAGE.len() as u64)
+        .saturating_add(HEADER_PARSING_BYTES)
+}
+
+fn within_budget(reusable: Vec<u8>, other_bytes: u64, max_memory_bytes: u64) -> Vec<u8> {
+    if other_bytes.saturating_add(reusable.capacity() as u64) > max_memory_bytes {
+        return Vec::new();
+    }
+    reusable
+}
+
+fn input_buffer(file_bytes: u64, max_memory_bytes: u64) -> ImageResult<Vec<u8>> {
+    if input_bytes(file_bytes) > max_memory_bytes {
         return Err(too_large());
     }
+    let length = file_bytes.saturating_add(END_OF_IMAGE.len() as u64);
     let mut buffer = Vec::new();
     buffer
         .try_reserve_exact(usize::try_from(length).map_err(|_| too_large())?)
@@ -121,6 +163,12 @@ fn first_scan(bytes: &[u8]) -> ImageResult<ScanHeader> {
 
 fn read_scan(bytes: &[u8]) -> ImageResult<Scan> {
     scan_data(bytes, first_scan(bytes)?)
+}
+
+pub(crate) fn has_multiband_colorspace(input: impl BufRead + Seek) -> bool {
+    let mut decoder = JpegDecoder::new_with_options(input, decoder_options());
+    decoder.decode_headers().is_ok()
+        && matches!(decoder.input_colorspace(), Some(ColorSpace::MultiBand(_)))
 }
 
 fn scan_data(bytes: &[u8], header: ScanHeader) -> ImageResult<Scan> {
@@ -173,6 +221,7 @@ fn decode_bytes(
     scan: &Scan,
     owned_input_bytes: u64,
     options: BoundedDecodeOptions,
+    reusable: Vec<u8>,
 ) -> ImageResult<BoundedDecodedImage> {
     let retained_bytes = owned_input_bytes
         .saturating_add(METADATA_COPIES.saturating_mul(scan.header.end as u64))
@@ -180,6 +229,7 @@ fn decode_bytes(
     if retained_bytes > options.max_memory_bytes {
         return Err(too_large());
     }
+    let mut reusable = within_budget(reusable, retained_bytes, options.max_memory_bytes);
     let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), decoder_options());
     decoder.decode_headers().map_err(jpeg_error)?;
     if decoder.inner_reader().position().ok() != Some(scan.header.end as u64) {
@@ -188,6 +238,12 @@ fn decode_bytes(
     let info = decoder
         .info()
         .ok_or_else(|| ImageError::Decode("JPEG headers were not decoded".into()))?;
+    let input_color = decoder
+        .input_colorspace()
+        .ok_or_else(|| ImageError::Decode("JPEG headers were not decoded".into()))?;
+    if matches!(input_color, ColorSpace::MultiBand(_)) {
+        return Err(ImageError::Unsupported(MULTIBAND_UNSUPPORTED.into()));
+    }
     if !info.sof.is_sequential_dct() {
         return Err(unsupported(&format!("{:?}", info.sof)));
     }
@@ -201,9 +257,6 @@ fn decode_bytes(
     if u64::from(source.width) * u64::from(source.height) > MAX_SOURCE_PIXELS {
         return Err(too_large());
     }
-    let input_color = decoder
-        .input_colorspace()
-        .ok_or_else(|| ImageError::Decode("JPEG headers were not decoded".into()))?;
     let color = match input_color {
         color @ (ColorSpace::RGB | ColorSpace::RGBA | ColorSpace::Luma | ColorSpace::LumaA) => {
             color
@@ -235,25 +288,26 @@ fn decode_bytes(
         scan,
         &source,
         band_output,
-        color,
-        profile.as_deref(),
+        bands::Colors {
+            space: color,
+            profile: profile.as_deref(),
+        },
         spare_bytes,
+        &mut reusable,
     ) {
         return Ok(placement.image(rgb, &source, &target));
     }
-    if color == ColorSpace::RGB
-        && target == source
-        && fills_rgb_rows(input_color)
-        && finishing_bytes(&source) <= spare_bytes
-    {
+    if color == ColorSpace::RGB && target == source && finishing_bytes(&source) <= spare_bytes {
         let rgb = decode_full_size(
             &mut decoder.scanline_output(),
             &source,
             profile.as_deref(),
             placement,
+            reusable,
         )?;
         return Ok(placement.image(rgb, &source, &target));
     }
+    drop(reusable);
     let downscaled_rgb = color == ColorSpace::RGB && target != source;
     let mut row_converter = IccConverter::new(profile.as_deref().filter(|_| !downscaled_rgb));
     let mut output_converter = IccConverter::new(profile.as_deref().filter(|_| downscaled_rgb));
@@ -263,6 +317,7 @@ fn decode_bytes(
         &mut session,
         source.width as usize * color.num_components(),
         source.height,
+        MAX_STRIPE_ROWS,
         |y, rows| {
             let rgb = rows_rgb(rows, source.width, color, &mut row_converter)?;
             for (row, y) in rgb.chunks_exact(source.width as usize * 3).zip(y..) {
@@ -276,20 +331,21 @@ fn decode_bytes(
     oriented_output(pixels, source, target, orientation)
 }
 
-fn fills_rgb_rows(input_color: ColorSpace) -> bool {
-    !matches!(input_color, ColorSpace::MultiBand(_))
-}
-
 fn decode_full_size(
     session: &mut ScanlineDecodeSession<'_, ZCursor<&[u8]>>,
     source: &Dimensions,
     profile: Option<&[u8]>,
     placement: Placement,
+    reusable: Vec<u8>,
 ) -> ImageResult<Vec<u8>> {
     let row_bytes = source.width as usize * 3;
     let length = row_bytes * source.height as usize;
-    let mut rgb = vec![0; length];
-    let mut transposed = placement.transposes().then(|| vec![0; length]);
+    let (mut rgb, mut transposed) = if placement.transposes() {
+        let transposed = output_buffer(reusable, length);
+        (vec![0; length], Some(transposed))
+    } else {
+        (output_buffer(reusable, length), None)
+    };
     let mut converter = IccConverter::new(profile);
     let mut rest = rgb.as_mut_slice();
     if converter.is_active() || transposed.is_some() {
@@ -408,22 +464,33 @@ fn decode_rows(
     session: &mut ScanlineDecodeSession<'_, ZCursor<&[u8]>>,
     row_bytes: usize,
     expected_rows: u32,
+    stripe_rows: usize,
     mut sink: impl FnMut(u32, &mut [u8]) -> ImageResult<()>,
 ) -> ImageResult<()> {
-    let mut rows_buffer = vec![0; row_bytes * MAX_STRIPE_ROWS];
+    let capacity = stripe_rows.max(MAX_STRIPE_ROWS);
+    let mut rows_buffer = vec![0; row_bytes * capacity];
     let mut y = 0;
+    let mut filled = 0;
     loop {
         match session
-            .read_scanlines(&mut rows_buffer, row_bytes)
+            .read_scanlines(&mut rows_buffer[filled * row_bytes..], row_bytes)
             .map_err(jpeg_error)?
         {
             ScanlineReadStatus::RowsProcessed { rows } => {
-                sink(y, &mut rows_buffer[..rows * row_bytes])?;
-                y += rows as u32;
+                filled += rows;
+                if capacity - filled < MAX_STRIPE_ROWS {
+                    sink(y, &mut rows_buffer[..filled * row_bytes])?;
+                    y += filled as u32;
+                    filled = 0;
+                }
             }
             ScanlineReadStatus::Complete => break,
             _ => return Err(ended_early()),
         }
+    }
+    if filled > 0 {
+        sink(y, &mut rows_buffer[..filled * row_bytes])?;
+        y += filled as u32;
     }
     drop(rows_buffer);
     if y != expected_rows {
@@ -526,7 +593,7 @@ mod tests {
             localized_text, lookup_table, lookup_table_with_inputs, profile_with_tag,
         },
         decode::decode_image_from_bytes,
-        decode_bounded,
+        decode_bounded, decode_bounded_reusing,
         memory_budget::MemoryBudget,
         resample::tests::area_reference,
         test_support::encode_jpeg,
@@ -984,25 +1051,38 @@ mod tests {
     }
 
     #[test]
-    fn missing_end_markers_decode_like_the_full_decoder() {
+    fn missing_end_markers_decode_like_the_intact_jpeg() {
         let bytes = encode_jpeg(&rgb(40, 70), 40, 70, ExtendedColorType::Rgb8, None, None);
+        let intact = decode_image_from_bytes(&bytes).unwrap();
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("image.jpg");
         for length in [bytes.len() - 2, bytes.len() - 1] {
             let truncated = &bytes[..length];
             std::fs::write(&path, truncated).unwrap();
-            let full = decode_image_from_bytes(truncated).unwrap();
+            let from_bytes = decode_image_from_bytes(truncated).unwrap();
+            let from_path = crate::decode::decode_image_from_path(path.to_str().unwrap()).unwrap();
+            for full in [&from_bytes, &from_path] {
+                assert_eq!(full.dimensions, intact.dimensions);
+                assert!(full.rgb == intact.rgb, "full decode at length {length}");
+            }
             for input in [
                 ImageInput::Bytes(truncated),
                 ImageInput::Path(path.to_str().unwrap()),
             ] {
-                assert_eq!(
-                    decode_bounded(input, options(6000)).unwrap().image.rgb,
-                    full.rgb,
-                    "length {length}"
+                let bounded = decode_bounded(input, options(6000)).unwrap().image;
+                assert_eq!(bounded.dimensions, intact.dimensions);
+                assert!(
+                    bounded.rgb == intact.rgb,
+                    "bounded decode at length {length}"
                 );
             }
         }
+        let mut trailing = bytes;
+        trailing.extend_from_slice(b"trailing metadata");
+        assert!(decode_image_from_bytes(&trailing).unwrap().rgb == intact.rgb);
+        let before = trailing.clone();
+        assert!(!repair_missing_end_marker(&mut trailing));
+        assert_eq!(trailing, before);
     }
 
     #[test]
@@ -1310,6 +1390,83 @@ mod tests {
             icc_profile,
             Some(exif),
         )
+    }
+
+    #[test]
+    fn full_size_decodes_fill_every_byte_of_a_reused_buffer() {
+        for bytes in [plain_64(), tall_rotated_jpeg(24, None)] {
+            let expected = decode_bounded(ImageInput::Bytes(&bytes), options(6000))
+                .unwrap()
+                .image
+                .rgb;
+            let reusable = vec![0xa5; expected.len()];
+            let allocation = reusable.as_ptr();
+            let decoded =
+                decode_bounded_reusing(ImageInput::Bytes(&bytes), options(6000), reusable)
+                    .unwrap()
+                    .image
+                    .rgb;
+            assert_eq!(decoded.as_ptr(), allocation);
+            assert_eq!(decoded, expected);
+        }
+    }
+
+    #[test]
+    fn buffers_of_another_size_are_not_reused() {
+        let bytes = plain_64();
+        let expected = decode_bounded(ImageInput::Bytes(&bytes), options(6000))
+            .unwrap()
+            .image
+            .rgb;
+        for capacity in [expected.len() - 1, expected.len() + 1, 2 * expected.len()] {
+            let reusable = Vec::with_capacity(capacity);
+            let decoded =
+                decode_bounded_reusing(ImageInput::Bytes(&bytes), options(6000), reusable)
+                    .unwrap()
+                    .image
+                    .rgb;
+            assert_eq!(decoded.capacity(), expected.len(), "{capacity}");
+            assert_eq!(decoded, expected);
+        }
+    }
+
+    #[test]
+    fn reusable_buffers_that_do_not_fit_beside_the_input_are_dropped_before_reading() {
+        let bytes = encode_layout(&rgb(512, 512), 512, 512, ColorType::Rgb, |encoder| {
+            encoder.set_sampling_factor(SamplingFactor::F_2_2)
+        });
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("image.jpg");
+        std::fs::write(&path, &bytes).unwrap();
+        let source = Dimensions {
+            width: 512,
+            height: 512,
+        };
+        let owned = (bytes.len() + END_OF_IMAGE.len()) as u64;
+        let retained =
+            owned + METADATA_COPIES * first_scan(&bytes).unwrap().end as u64 + HEADER_PARSING_BYTES;
+        let max_memory_bytes = required_bytes(retained, &source, &source);
+        let budget = MemoryBudget::new(max_memory_bytes as usize);
+        let decoded = budget
+            .enter(|| {
+                decode_bounded_reusing(
+                    ImageInput::Path(path.to_str().unwrap()),
+                    BoundedDecodeOptions {
+                        max_memory_bytes,
+                        ..options(6000)
+                    },
+                    vec![0xa5; (max_memory_bytes - owned / 2) as usize],
+                )
+            })
+            .unwrap();
+        assert!(!budget.is_exceeded());
+        assert_eq!(
+            decoded.image.rgb,
+            decode_bounded(ImageInput::Bytes(&bytes), options(6000))
+                .unwrap()
+                .image
+                .rgb
+        );
     }
 
     #[test]
@@ -1665,48 +1822,30 @@ mod tests {
     }
 
     #[test]
-    fn two_component_jpegs_decode_like_the_row_stripes() {
-        let (width, height) = (32, 40);
+    fn two_component_jpegs_return_unsupported_with_or_without_icc() {
+        use std::io::Write as _;
+
+        use crate::decode::decode_image_from_path;
+
         let profile = lookup_table_profile();
-        let bytes = two_component_jpeg(width, height, Some(&profile));
-        let mut decoder =
-            JpegDecoder::new_with_options(ZCursor::new(&bytes[..]), decoder_options());
-        decoder.decode_headers().unwrap();
-        assert_eq!(
-            decoder.input_colorspace(),
-            Some(ColorSpace::MultiBand(2.try_into().unwrap()))
-        );
-        decoder.set_options(decoder.options().jpeg_set_out_colorspace(ColorSpace::RGB));
-        let mut converter = IccConverter::new(Some(&profile));
-        let mut stripes = Vec::new();
-        decode_rows(
-            &mut decoder.scanline_output(),
-            usize::from(width) * 3,
-            u32::from(height),
-            |_, rows| {
-                stripes.extend_from_slice(&rows_rgb(
-                    rows,
-                    u32::from(width),
-                    ColorSpace::RGB,
-                    &mut converter,
-                )?);
-                Ok(())
-            },
-        )
-        .unwrap();
-        let unconverted = decode_bounded(
-            ImageInput::Bytes(&two_component_jpeg(width, height, None)),
-            options(6000),
-        )
-        .unwrap();
-        assert_ne!(stripes, unconverted.image.rgb);
-        assert_eq!(
-            decode_bounded(ImageInput::Bytes(&bytes), options(6000))
-                .unwrap()
-                .image
-                .rgb,
-            stripes
-        );
+        for icc in [None, Some(profile.as_slice())] {
+            let bytes = two_component_jpeg(32, 40, icc);
+            let mut file = tempfile::Builder::new().suffix(".jpg").tempfile().unwrap();
+            file.write_all(&bytes).unwrap();
+            let path = file.path().to_str().unwrap();
+            let assert_unsupported = |error| {
+                assert!(
+                    matches!(error, ImageError::Unsupported(ref reason)
+                        if reason.contains(MULTIBAND_UNSUPPORTED)),
+                    "expected an unsupported JPEG color layout, got {error:?}"
+                );
+            };
+            assert_unsupported(decode_image_from_bytes(&bytes).unwrap_err());
+            assert_unsupported(decode_image_from_path(path).unwrap_err());
+            for input in [ImageInput::Bytes(&bytes), ImageInput::Path(path)] {
+                assert_unsupported(decode_bounded(input, options(6000)).unwrap_err());
+            }
+        }
     }
 
     #[test]

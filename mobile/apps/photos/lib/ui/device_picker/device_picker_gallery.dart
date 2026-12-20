@@ -2,8 +2,8 @@ import "dart:async";
 
 import "package:collection/collection.dart";
 import "package:flutter/foundation.dart";
-import "package:flutter/material.dart";
 import "package:logging/logging.dart";
+import "package:material_ui/material_ui.dart";
 import "package:photo_manager/photo_manager.dart";
 import "package:photos/events/files_updated_event.dart";
 import "package:photos/models/file/file.dart";
@@ -16,6 +16,7 @@ import "package:photos/ui/device_picker/device_picker_controller.dart";
 import "package:photos/ui/device_picker/device_picker_selection.dart";
 import "package:photos/ui/viewer/gallery/gallery.dart";
 import "package:photos/ui/viewer/gallery/state/gallery_files_inherited_widget.dart";
+import "package:photos/utils/file_sort_util.dart";
 
 typedef DevicePickerFileLoader =
     Future<Map<String, EnteFile>> Function(List<String> localIDs);
@@ -140,15 +141,9 @@ class _DevicePickerGalleryState extends State<DevicePickerGallery> {
         );
       }
     }
-    return FileLoadResult(
-      snapshot
-          .map(_fileFor)
-          .sortedByCompare(
-            (file) => file.creationTime ?? 0,
-            (first, second) => second.compareTo(first),
-          ),
-      false,
-    );
+    final sorted = snapshot.map(_fileFor).toList();
+    sortFilesByGalleryTime(sorted);
+    return FileLoadResult(sorted, false);
   }
 
   void _readSelection() {

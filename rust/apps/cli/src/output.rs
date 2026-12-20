@@ -5,7 +5,7 @@ use chrono::{DateTime, SecondsFormat};
 use dialoguer::console::{Alignment, measure_text_width, pad_str};
 use ente_accounts::{
     admin::{Subscription, User, UserDetails},
-    details::AccountDetails,
+    details::{AccountDetails, LockerUsage},
     family::{Family, Member, MemberStatus},
     sessions::ActiveSession,
 };
@@ -13,6 +13,7 @@ use ente_location::{CityMatch, CountryGroup};
 use ente_photos::{
     collections::{Collection, Visibility},
     files::File,
+    metadata::megapixels,
     people::Person,
     similar_images::Group,
 };
@@ -853,8 +854,16 @@ pub fn file(file: &FileView) -> Result<()> {
                 .map(|l| format!("{}, {}", l.latitude, l.longitude)),
         ),
         ("Duration", file.duration_seconds.map(|s| format!("{s} s"))),
-        ("Width", file.width.map(|w| w.to_string())),
-        ("Height", file.height.map(|h| h.to_string())),
+        match (file.width.unwrap_or(0), file.height.unwrap_or(0)) {
+            (0, 0) => ("Dimensions", None),
+            (w, 0) => ("Width", Some(w.to_string())),
+            (0, h) => ("Height", Some(h.to_string())),
+            (w, h) => (
+                "Dimensions",
+                megapixels(Some(i64::from(w)), Some(i64::from(h)))
+                    .map(|mp| format!("{w} x {h} ({mp:.1} MP)")),
+            ),
+        },
         (
             "Size",
             file.size_bytes
@@ -907,6 +916,28 @@ pub fn admin_user(details: &UserDetails, as_json: bool) -> Result<()> {
         fields.push(("Subscription", "unavailable".into()));
     }
     write_fields(&fields)
+}
+
+pub fn locker_usage(usage: &LockerUsage, as_json: bool) -> Result<()> {
+    if as_json {
+        return json(usage);
+    }
+    let files = format!("{} / {}", usage.used_file_count, usage.file_limit);
+    let storage = format!(
+        "{} / {}",
+        size(usage.used_storage),
+        size(usage.storage_limit)
+    );
+    if usage.is_family {
+        write_fields(&[
+            ("Your files", usage.user_file_count.to_string()),
+            ("Your storage", size(usage.user_storage)),
+            ("Family files", files),
+            ("Family storage", storage),
+        ])
+    } else {
+        write_fields(&[("Files", files), ("Storage", storage)])
+    }
 }
 
 pub fn usage(details: &AccountDetails, as_json: bool) -> Result<()> {

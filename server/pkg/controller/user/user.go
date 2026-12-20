@@ -85,10 +85,11 @@ type UserController struct {
 
 const (
 	OTTValidityDurationInMicroSeconds = 60 * 60 * 1000000
+	OTTResendCooldownInMicroSeconds   = 25 * 1000000
 
 	OTTWrongAttemptLimit = 20
 
-	OTTActiveCodeLimit = 10
+	OTTActiveCodeLimit = 3
 
 	TwoFactorValidityDurationInMicroSeconds = 10 * 60 * 1000000
 
@@ -191,6 +192,9 @@ func (c *UserController) SetAttributes(userID int64, request ente.SetUserAttribu
 		_ = fmt.Sprintf("Older clients were not passing these values, so server used %d & %d as ops and memLimit",
 			CryptoPwhashOpsLimitInteractive, CryptoPwhashMemLimitInteractive)
 		return stacktrace.Propagate(ente.ErrBadRequest, "mem or ops limit should be > 0")
+	}
+	if err := crypto.ValidateSealedBoxPublicKey(request.KeyAttributes.PublicKey); err != nil {
+		return stacktrace.Propagate(ente.NewBadRequestWithMessage("invalid public key"), "")
 	}
 	if pq := request.KeyAttributes.PQKeyAttributes; pq != nil && crypto.ValidatePQPublicKey(pq.PublicKey) != nil {
 		return stacktrace.Propagate(ente.NewBadRequestWithMessage("invalid PQ public key"), "")
@@ -469,7 +473,7 @@ func (c *UserController) NotifyAccountDeletion(userID int64, userEmail string, i
 		return
 	}
 
-	templateData := make(map[string]interface{})
+	templateData := make(map[string]any)
 	templateData["AccountRecoveryLink"] = accountRecoveryLink
 	err = email.SendTemplatedEmail([]string{userEmail}, "ente", "team@ente.com",
 		AccountDeletedEmailSubject, template, templateData, nil)

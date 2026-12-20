@@ -2,7 +2,7 @@ package social
 
 import (
 	"context"
-	"sort"
+	"slices"
 
 	"github.com/ente/museum/ente"
 	socialentity "github.com/ente/museum/ente/social"
@@ -45,7 +45,7 @@ type AnonProfilesRequest struct {
 	RequireAccess bool
 }
 
-func notifyAlbumMembers(ctx context.Context, collections *repo.CollectionRepository, collectionID, actorID int64, notify func(context.Context, []int64)) {
+func notifyAlbumMembers(ctx context.Context, collections *repo.CollectionRepository, collectionID, actorID int64, notify func(context.Context, []int64, int64)) {
 	ctx = context.WithoutCancel(ctx)
 	recipients, err := collections.GetPhotoActivityRecipients(ctx, collectionID, actorID)
 	if err != nil {
@@ -53,7 +53,7 @@ func notifyAlbumMembers(ctx context.Context, collections *repo.CollectionReposit
 		return
 	}
 	if len(recipients) > 0 {
-		go notify(ctx, recipients)
+		go notify(ctx, recipients, collectionID)
 	}
 }
 
@@ -168,9 +168,7 @@ func (c *Controller) LatestUpdates(ctx context.Context, userID int64, app ente.A
 	for id := range activityMap {
 		ids = append(ids, id)
 	}
-	sort.Slice(ids, func(i, j int) bool {
-		return ids[i] < ids[j]
-	})
+	slices.Sort(ids)
 
 	results := make([]CollectionLatestUpdate, 0, len(activityMap))
 	for _, id := range ids {

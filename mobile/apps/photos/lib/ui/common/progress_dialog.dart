@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 enum ProgressDialogType { normal, download }
 
@@ -130,6 +130,8 @@ class ProgressDialog {
       _dialog!.update();
     }
   }
+
+  Future<void> get dismissed => _dialogPopped ?? Future.value();
 
   bool isShowing() {
     return _isThisDialogShowing;

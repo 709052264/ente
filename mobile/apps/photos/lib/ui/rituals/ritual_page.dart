@@ -7,10 +7,10 @@ import "package:ente_components/theme/text_styles.dart";
 import "package:ente_icons/ente_icons.dart";
 import "package:ente_pure_utils/ente_pure_utils.dart";
 import "package:ente_strings/ente_strings.dart";
-import "package:flutter/material.dart";
 import "package:flutter/rendering.dart";
 import "package:intl/intl.dart";
 import "package:logging/logging.dart";
+import "package:material_ui/material_ui.dart";
 import "package:path_provider/path_provider.dart";
 import "package:photos/db/files_db.dart";
 import "package:photos/models/collection/collection_items.dart";
@@ -1288,19 +1288,7 @@ Future<void> _openRitualAlbumAndFile(
   if (sortOrder.isFilename) {
     sortFilesByName(files, sortOrder);
   } else {
-    final asc = sortOrder.ascending;
-    files.sort((a, b) {
-      final creationCompare = (a.creationTime ?? 0).compareTo(
-        b.creationTime ?? 0,
-      );
-      if (creationCompare != 0) {
-        return asc ? creationCompare : -creationCompare;
-      }
-      final modificationCompare = (a.modificationTime ?? 0).compareTo(
-        b.modificationTime ?? 0,
-      );
-      return asc ? modificationCompare : -modificationCompare;
-    });
+    sortFilesByGalleryTime(files, ascending: sortOrder.ascending);
   }
   final selectedIndex = files.indexOf(file);
   if (selectedIndex < 0) return;

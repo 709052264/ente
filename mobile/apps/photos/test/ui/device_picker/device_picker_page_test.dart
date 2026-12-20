@@ -4,11 +4,11 @@ import "dart:io";
 import "package:dio/dio.dart";
 import "package:ente_components/components/buttons/button_component.dart";
 import "package:ente_strings/ente_strings.dart";
-import "package:flutter/material.dart";
 import "package:flutter/rendering.dart" show RenderParagraph;
 import "package:flutter/services.dart";
 import "package:flutter_easyloading/flutter_easyloading.dart";
 import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
 import "package:media_extension/media_extension_action_types.dart";
 import "package:package_info_plus/package_info_plus.dart";
 import "package:path_provider_platform_interface/path_provider_platform_interface.dart";
@@ -22,6 +22,7 @@ import "package:photos/ente_theme_data.dart";
 import "package:photos/module/metadata/local_file.dart";
 import "package:photos/service_locator.dart";
 import "package:photos/settings/local_settings.dart";
+import "package:photos/src/rust/frb_generated.dart";
 import "package:photos/states/detail_page_state.dart";
 import "package:photos/ui/components/bottom_action_bar/action_bar_widget.dart";
 import "package:photos/ui/components/selection_preview_button.dart";
@@ -47,6 +48,7 @@ void main() {
   Completer<void>? pendingPickerUri;
 
   setUpAll(() async {
+    EntePhotosRust.initMock(api: _LocalTimeRustApi());
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();
     ServiceLocator.instance.init(
@@ -911,4 +913,13 @@ Map<String, Object> _assetData(String id) => {
 class _NoLocalDatabase extends PathProviderPlatform {
   @override
   Future<String?> getApplicationDocumentsPath() async => null;
+}
+
+class _LocalTimeRustApi extends Fake implements EntePhotosRustApi {
+  @override
+  int crateApiMetadataApiPhotoLocalTime({
+    required int creationTime,
+    String? localDateTime,
+    required int utcOffsetSeconds,
+  }) => creationTime + utcOffsetSeconds * Duration.microsecondsPerSecond;
 }

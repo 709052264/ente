@@ -65,7 +65,7 @@ func (m *CollectionLinkMiddleware) Authenticate(urlSanitizer func(_ *gin.Context
 
 		lookupStarted := time.Now()
 		cacheKey := computeHashKeyForList([]string{accessToken, clientIP, userAgent, c.GetHeader("Origin")}, ":")
-		var cachedValue interface{}
+		var cachedValue any
 		cacheHit := false
 		if !shouldCheckDeviceLimit {
 			cachedValue, cacheHit = m.Cache.Get(accessToken, cacheKey)
@@ -290,7 +290,7 @@ func (m *CollectionLinkMiddleware) validateOrigin(c *gin.Context, ownerID int64)
 		// origin to embed.ente.com. Custom embed origins should not inherit this.
 		(embedAlbumsOrigin == "https://embed.ente.com" && origin == "https://embed.ente.io") ||
 		origin == viper.GetString("apps.public-locker") ||
-		origin == viper.GetString("apps.photobooks") ||
+		origin == viper.GetString("apps.photobook") ||
 		network.IsLoopbackOrigin(origin) {
 		return nil
 	}

@@ -57,8 +57,7 @@ func Error(c *gin.Context, err error) {
 		unWrappedErr = err
 	}
 	enteApiErr, isEnteApiErr := unWrappedErr.(*ente.ApiError)
-	var uploadLimit *ente.UploadRateLimitError
-	if errors.As(err, &uploadLimit) {
+	if uploadLimit, ok := errors.AsType[*ente.UploadRateLimitError](err); ok {
 		enteApiErr, isEnteApiErr = uploadLimit.Reason, true
 		seconds := max(1, int((uploadLimit.RetryAfter+time.Second-1)/time.Second))
 		c.Header("Retry-After", strconv.Itoa(seconds))
@@ -98,6 +97,7 @@ func requestFailureLogLevel(err error, apiErr *ente.ApiError) *log.Level {
 	}
 	if errors.Is(err, ente.ErrInvalidPassword) ||
 		errors.Is(err, ente.ErrAuthenticationRequired) ||
+		errors.Is(err, ente.ErrInvalidApp) ||
 		errors.Is(err, ente.ErrUserDeleted) ||
 		errors.Is(err, sql.ErrNoRows) ||
 		errors.Is(err, errBindJSON) ||
@@ -105,13 +105,9 @@ func requestFailureLogLevel(err error, apiErr *ente.ApiError) *log.Level {
 		isRequestBodyTooLarge(err) ||
 		isRequestIOError(err) ||
 		(apiErr != nil && apiErr.HttpStatusCode >= 400 && apiErr.HttpStatusCode < 500) {
-		return logLevel(log.WarnLevel)
+		return new(log.WarnLevel)
 	}
-	return logLevel(log.ErrorLevel)
-}
-
-func logLevel(level log.Level) *log.Level {
-	return &level
+	return new(log.ErrorLevel)
 }
 
 func isRequestIOError(err error) bool {
@@ -133,6 +129,7 @@ func httpStatusCode(err error) int {
 		errors.Is(err, sql.ErrNoRows):
 		return http.StatusNotFound
 	case errors.Is(err, ente.ErrBadRequest) ||
+		errors.Is(err, ente.ErrInvalidApp) ||
 		errors.Is(err, ente.ErrCannotDowngrade) ||
 		errors.Is(err, ente.ErrCannotSwitchPaymentProvider) ||
 		errors.Is(err, errBindJSON):

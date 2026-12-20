@@ -3,7 +3,8 @@ import 'dart:typed_data';
 
 import 'package:ente_auth/services/remote_icon_service.dart';
 import 'package:ente_auth/src/rust/api/icons_api.dart' as icons_api;
-import 'package:flutter/material.dart';
+import 'package:ente_auth/ui/components/website_icon.dart';
+import 'package:material_ui/material_ui.dart';
 
 class RemoteIconImage extends StatefulWidget {
   const RemoteIconImage({
@@ -64,16 +65,11 @@ class _RemoteIconImageState extends State<RemoteIconImage> {
     if (bytes == null) {
       return widget.fallback;
     }
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(widget.width * 0.2),
-      child: Image.memory(
-        bytes,
-        width: widget.width,
-        height: widget.width,
-        fit: BoxFit.contain,
-        gaplessPlayback: true,
-        errorBuilder: (_, _, _) => widget.fallback,
-      ),
+    return WebsiteIcon(
+      host: widget.host,
+      bytes: bytes,
+      width: widget.width,
+      fallback: widget.fallback,
     );
   }
 }

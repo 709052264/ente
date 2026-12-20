@@ -1,3 +1,5 @@
+#[cfg(feature = "autofill")]
+pub mod autofill;
 #[cfg(feature = "vault")]
 pub mod backup;
 #[cfg(feature = "vault")]

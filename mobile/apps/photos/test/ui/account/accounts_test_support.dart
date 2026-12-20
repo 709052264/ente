@@ -12,9 +12,15 @@ import "package:photos/services/account/user_service.dart";
 import "package:photos/src/rust/frb_generated.dart";
 import "package:shared_preferences/shared_preferences.dart";
 
-Future<void> initializeAccountsTest(FakeAccountsClient client) async {
+Future<void> initializeAccountsTest(
+  FakeAccountsClient client, {
+  Map<String, Object> initialPreferences = const {},
+}) async {
   EntePhotosRust.initMock(api: _FakePhotosRustApi(client));
-  SharedPreferences.setMockInitialValues({"email": "person@example.com"});
+  SharedPreferences.setMockInitialValues({
+    Configuration.emailKey: "person@example.com",
+    ...initialPreferences,
+  });
   final preferences = await SharedPreferences.getInstance();
   final dio = Dio(
     BaseOptions(headers: {HttpHeaders.userAgentHeader: "Photos"}),
@@ -70,7 +76,7 @@ class FakeAccountsClient extends Fake implements AccountsClient {
   }
 
   @override
-  Future<AuthResponse> verifyEmail({
+  Future<LoginResult> verifyEmail({
     required String email,
     required String code,
     String? source,
@@ -80,13 +86,26 @@ class FakeAccountsClient extends Fake implements AccountsClient {
   }
 
   @override
-  Future<SignupKeys> generateSignupKeys({
-    required String password,
-    required String srpUserId,
-  }) async {
-    requests.add({"password": password});
-    throw failure ?? UnimplementedError();
+  Future<SignupResult> finishSignup({required Signup signup}) async {
+    requests.add({"signup": signup});
+    throw failure ?? const AccountsError.network(timeout: true);
   }
+}
+
+class FakeSignup extends Fake implements Signup {
+  final FakeAccountsClient client;
+
+  FakeSignup(this.client);
+
+  @override
+  Future<Signup> prepare({required String password}) async {
+    client.requests.add({"password": password});
+    if (client.failure != null) throw client.failure!;
+    return FakeSignup(client);
+  }
+
+  @override
+  void dispose() {}
 }
 
 class _FakePhotosRustApi extends Fake implements EntePhotosRustApi {
