@@ -80,7 +80,9 @@ class FlagService {
 
   bool get enableVectorDb => hasGrantedMLConsent;
 
-  bool get newMemories => internalUser;
+  bool get newMemories => true;
+
+  bool get specialMemoriesViewerPreview => true;
 
   bool get rewind => true;
 
@@ -94,7 +96,7 @@ class FlagService {
 
   bool get videoEditorSpeedEnabled => internalUser;
 
-  bool get memoryVideoExportEnabled => internalUser;
+  bool get memoryVideoExportEnabled => true;
 
   bool get facesTimeline => true;
   bool get ritualsFlag => true;
@@ -124,8 +126,6 @@ class FlagService {
 
   bool get syncRecoveryDiagnostics => internalUser;
 
-  bool get mLHydrationStaleFileRecovery => internalUser;
-
   bool get continuousML => internalUser;
 
   bool get liteRtInference => internalUser;
@@ -133,6 +133,8 @@ class FlagService {
   bool get clusteringV2 => internalUser;
 
   bool get shareOptions => internalUser;
+
+  bool get photobook => internalUser;
 
   Future<void> tryRefreshFlags() async {
     try {

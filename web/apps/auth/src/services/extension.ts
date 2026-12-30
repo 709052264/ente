@@ -26,7 +26,7 @@ declare const chrome: {
     runtime: { getURL: (path: string) => string };
     storage: {
         local: ExtensionStorage & {
-            setAccessLevel: (options: {
+            setAccessLevel?: (options: {
                 accessLevel: "TRUSTED_CONTEXTS";
             }) => Promise<void>;
         };
@@ -36,7 +36,7 @@ declare const chrome: {
         create: (options: {
             url: string;
             active: boolean;
-        }) => Promise<{ id?: number; windowId: number }>;
+        }) => Promise<{ id?: number }>;
         get: (id: number) => Promise<{ windowId: number }>;
         update: (id: number, options: { active: true }) => Promise<unknown>;
         getCurrent: () => Promise<{ id?: number } | undefined>;
@@ -79,16 +79,14 @@ const focusOrOpenSignIn = async () => {
         return;
     }
 
-    const { id, windowId } = await chrome.tabs.create({
+    const { id: originWindowID } = await chrome.windows.getCurrent();
+    const { id } = await chrome.tabs.create({
         url: chrome.runtime.getURL("index.html"),
         active: false,
     });
     if (id === undefined) throw new Error("Missing extension sign-in tab");
     try {
-        await chrome.storage.session.set({
-            signInTabID: id,
-            originWindowID: windowId,
-        });
+        await chrome.storage.session.set({ signInTabID: id, originWindowID });
         await chrome.windows.create({
             tabId: id,
             type: "popup",
@@ -246,13 +244,11 @@ export const clearExtensionUnlock = () =>
         isExtensionPopup() ? clearPopupSession() : forgetPopupSession(),
     );
 
-export const expireExtensionSession = async () => {
-    await setExtensionLogoutPending(true);
-    await clearExtensionUnlock();
+export const initializeExtensionStorage = async () => {
+    await chrome.storage.local.setAccessLevel?.({
+        accessLevel: "TRUSTED_CONTEXTS",
+    });
 };
-
-export const initializeExtensionStorage = () =>
-    chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
 
 export const isExtensionLogoutPending = async () =>
     (await chrome.storage.local.get("logoutPending")).logoutPending === true;

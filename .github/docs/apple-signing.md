@@ -183,6 +183,16 @@ Cast:
 
 - `io.ente.frame.tv.cast` -> `Cast App Store`
 
+Photos Lab:
+
+- `io.ente.photos.lab` -> `Photos Lab App Store`
+
+Space:
+
+- `io.ente.space` -> `Space App Store`
+- `io.ente.space.widget` -> `Space Widget App Store`
+- `io.ente.space.NotificationServiceExtension` -> `Space Notification Service Extension App Store`
+
 ### Entitlements
 
 When adding new entitlements, the profile needs to be regenerated.

@@ -276,8 +276,9 @@ class UserService {
         Bus.instance.fire(UserDetailsChangedEvent());
       }
     }
-    if (userDetails.email != _config.getEmail()) {
-      await setEmail(userDetails.email);
+    final serverEmail = userDetails.email.trim().toLowerCase();
+    if (serverEmail != _config.getEmail()) {
+      await setEmail(serverEmail);
     }
     return userDetails;
   }
@@ -391,8 +392,9 @@ class UserService {
   }
 
   Future<void> setEmail(String email) async {
-    await _config.setEmail(email);
-    emailValueNotifier.value = email;
+    final normalized = email.trim().toLowerCase();
+    await _config.setEmail(normalized);
+    emailValueNotifier.value = normalized;
   }
 
   Future<void> setRefSource(String refSource) async {
@@ -429,24 +431,25 @@ class UserService {
     String email,
     String ott,
   ) async {
+    final normalizedEmail = email.trim().toLowerCase();
     final dialog = createProgressDialog(context, context.strings.pleaseWait);
     await dialog.show();
     try {
       final userID = _config.getUserID();
       await AccountSettings.instance.host.session().changeEmail(
-        email: email,
+        email: normalizedEmail,
         ott: ott,
       );
       if (_config.getUserID() != userID || _config.getToken() == null) {
         await dialog.hide();
         return;
       }
-      await setEmail(email);
+      await setEmail(normalizedEmail);
       await dialog.hide();
       if (context.mounted) {
         showShortToast(
           context,
-          context.strings.emailChangedTo(newEmail: email),
+          context.strings.emailChangedTo(newEmail: normalizedEmail),
         );
         Navigator.of(context).popUntil((route) => route.isFirst);
       }
@@ -659,9 +662,9 @@ class UserService {
       _showLoginPage(context.mounted ? context : null, page);
     } catch (e) {
       await dialog.hide();
-      _logger.severe(e);
-      if (!context.mounted) return;
       if (e == const AccountsError.sessionExpired()) {
+        _logger.info("2FA verification session expired");
+        if (!context.mounted) return;
         showToast(context, context.strings.sessionExpired);
         if (!context.mounted) return;
         await Navigator.of(context).pushAndRemoveUntil(
@@ -673,6 +676,8 @@ class UserService {
           (route) => route.isFirst,
         );
       } else if (e == const AccountsError.incorrectTotp()) {
+        _logger.info("Incorrect TOTP code entered during 2FA verification");
+        if (!context.mounted) return;
         await showAlertBottomSheet(
           context,
           title: context.strings.incorrectCode,
@@ -680,6 +685,8 @@ class UserService {
           assetPath: 'assets/warning-grey.png',
         );
       } else {
+        _logger.severe(e);
+        if (!context.mounted) return;
         await showAlertBottomSheet(
           context,
           title: context.strings.oops,
@@ -906,8 +913,8 @@ class UserService {
       return true;
     } catch (e, s) {
       await dialog.hide();
-      _logger.severe("Failed to enable 2FA", e, s);
       if (e is AccountsError_IncorrectTotp) {
+        _logger.info("Incorrect TOTP code entered while enabling 2FA");
         if (!context.mounted) return false;
         showAlertBottomSheet(
           context,
@@ -917,6 +924,7 @@ class UserService {
         ).ignore();
         return false;
       }
+      _logger.severe("Failed to enable 2FA", e, s);
       if (!context.mounted) return false;
       // ignore: unawaited_futures
       showAlertBottomSheet(

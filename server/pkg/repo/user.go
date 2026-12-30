@@ -102,6 +102,22 @@ func (repo *UserRepository) DeleteTx(ctx context.Context, tx *sql.Tx, userID int
 	if err != nil {
 		return "", nil, err
 	}
+	_, err = tx.ExecContext(ctx, `WITH withdrawn AS (
+		UPDATE collection_shares
+		SET is_deleted = TRUE, updation_time = GREATEST(updation_time + 1, $2)
+		WHERE inviter_user_id = $1 AND acceptance_status = 'PENDING' AND NOT is_deleted
+		RETURNING collection_id
+	)
+	UPDATE collections SET updation_time = GREATEST(updation_time + 1, $2)
+	WHERE collection_id IN (SELECT collection_id FROM withdrawn)`, userID, time.Microseconds())
+	if err != nil {
+		return "", nil, stacktrace.Propagate(err, "failed to withdraw pending album invitations")
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM collection_share_auto_accept
+		WHERE recipient_user_id = $1 OR inviter_user_id = $1`, userID)
+	if err != nil {
+		return "", nil, stacktrace.Propagate(err, "failed to delete album auto-accept preferences")
+	}
 	return emailHash, revokedTokens, deleteUser(ctx, tx, userID)
 }
 
@@ -512,35 +528,6 @@ func (repo *UserRepository) GetUsersWithIndividualPlanWhoHaveExceededStorageQuot
 	}
 	if err := rows.Err(); err != nil {
 		return nil, stacktrace.Propagate(err, "")
-	}
-	return users, nil
-}
-
-func (repo *UserRepository) GetUsersWhoUpgradedNDaysAgo(days int) ([]ente.User, error) {
-	rows, err := repo.DB.Query(`
-        SELECT u.user_id, u.encrypted_email, u.email_decryption_nonce, u.email_hash, u.creation_time, u.family_admin_id
-        FROM users u
-        INNER JOIN subscriptions s ON u.user_id = s.user_id
-        WHERE s.upgraded_at >= $1 AND s.upgraded_at < $2 AND u.encrypted_email IS NOT NULL`,
-		time.MicrosecondsBeforeDays(days+1), time.MicrosecondsBeforeDays(days))
-	if err != nil {
-		return nil, stacktrace.Propagate(err, "")
-	}
-	defer rows.Close()
-	users := make([]ente.User, 0)
-	for rows.Next() {
-		var user ente.User
-		var encryptedEmail, nonce []byte
-		err := rows.Scan(&user.ID, &encryptedEmail, &nonce, &user.Hash, &user.CreationTime, &user.FamilyAdminID)
-		if err != nil {
-			return nil, stacktrace.Propagate(err, "")
-		}
-		email, err := crypto.Decrypt(encryptedEmail, repo.SecretEncryptionKey, nonce)
-		if err != nil {
-			return nil, stacktrace.Propagate(err, "")
-		}
-		user.Email = email
-		users = append(users, user)
 	}
 	return users, nil
 }

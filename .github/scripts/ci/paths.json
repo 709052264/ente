@@ -6,7 +6,9 @@
         "rust/.cargo/config.toml",
         "rust/Cargo.lock",
         "rust/Cargo.toml",
+        "rust/apps/space/**",
         "rust/bindings/uniffi/**",
+        "rust/crates/accounts/**",
         "rust/crates/assets/**",
         "rust/crates/auth/**",
         "rust/crates/cast/**",
@@ -18,6 +20,7 @@
         "rust/crates/image/**",
         "rust/crates/live-photo/**",
         "rust/crates/lock/**",
+        "rust/crates/space/**",
         "rust/tools/codegen/**"
     ],
     "apple-lint": [
@@ -27,7 +30,9 @@
         "rust/.cargo/config.toml",
         "rust/Cargo.lock",
         "rust/Cargo.toml",
+        "rust/apps/space/**",
         "rust/bindings/uniffi/**",
+        "rust/crates/accounts/**",
         "rust/crates/assets/**",
         "rust/crates/auth/**",
         "rust/crates/cast/**",
@@ -39,6 +44,7 @@
         "rust/crates/image/**",
         "rust/crates/live-photo/**",
         "rust/crates/lock/**",
+        "rust/crates/space/**",
         "rust/tools/codegen/**"
     ],
     "auth-watch-rust": [
@@ -130,6 +136,7 @@
         "rust/crates/lock/**",
         "rust/crates/locker/**",
         "rust/crates/ml/**",
+        "rust/crates/photobook/**",
         "rust/crates/photos/**",
         "rust/crates/vecdb/**",
         "rust/tools/codegen/**"
@@ -197,6 +204,7 @@
         "rust/.cargo/config.toml",
         "rust/Cargo.lock",
         "rust/Cargo.toml",
+        "rust/bindings/wasm/auth/**",
         "rust/bindings/wasm/lib/**",
         "rust/bindings/wasm/locker/**",
         "rust/bindings/wasm/photos/**",
@@ -212,6 +220,7 @@
         "rust/crates/legacy/**",
         "rust/crates/location/**",
         "rust/crates/locker/**",
+        "rust/crates/photobook/**",
         "rust/crates/photos/**",
         "rust/crates/space/**",
         "rust/crates/test-support/**",

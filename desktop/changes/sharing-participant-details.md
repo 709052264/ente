@@ -1,1 +1,0 @@
-- Fixed participant details staying stale when reopening the sharing drawer for a shared album. - @y9ndra

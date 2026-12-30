@@ -185,6 +185,10 @@ If you see a green "Play Original" button, the streamed version is being used.
 
 Open the video and click the gear icon in the player. If it shows **Auto**, the video is being streamed.
 
+### Can I list or filter videos that don't have a stream yet? {#filter-unstreamed-videos}
+
+No. There is currently no list or filter in Ente Photos that shows which videos do not have a streamable version. To check whether a specific video has a stream, open it and check using the steps in [How can I check if a video is being streamed?](#check-streaming-detection).
+
 ### Why does a video look lower quality than the original? {#video-lower-quality}
 
 Ente may be playing the streamable version of the video, which is 720p, instead of your original file. Your original is still stored at full quality.
@@ -210,6 +214,8 @@ Yes, in the mobile apps. Open the video, tap the three dots in the top right cor
 
 Ente Cast lets you play slideshow albums on Chromecast TVs or any internet-connected large screen. You can pair using auto-pair (Chromium browsers with Chromecast) or PIN pairing (works with any device). You can also manage multiple active cast sessions and disconnect screens you are no longer using.
 
+Your photos stay end-to-end encrypted while casting, and the pairing uses [post-quantum encryption](/photos/faq/security-and-privacy#post-quantum).
+
 For setup instructions, see the [Cast feature guide](/photos/features/utilities/cast/).
 
 ### Can I use Ente as a photo frame on a tablet or TV? {#photo-frame}
@@ -217,7 +223,7 @@ For setup instructions, see the [Cast feature guide](/photos/features/utilities/
 Yes, in two common ways:
 
 - **Cast to a TV or large screen.** Use [Cast](/photos/features/utilities/cast/) to play an album slideshow on a Chromecast TV or any screen that can open [cast.ente.com](https://cast.ente.com). Pair from the album menu (**Play album on TV** / **Cast album**), then manage or disconnect sessions from the cast controls.
-- **Slideshow on a tablet or computer.** Open an album and start [Slideshow](/photos/faq/albums-and-organization#start-album-slideshow). On a large tablet or desktop this works well as a simple photo frame. You can also start a slideshow from an **On device** album; see [Can I start a slideshow from On device albums or Gallery mode?](/photos/faq/albums-and-organization#album-slideshow-gallery-mode).
+- **Slideshow on a tablet or computer.** Open an album and start [Slideshow](/photos/faq/albums-and-organization#start-album-slideshow). On a large tablet or desktop this works well as a simple photo frame. You can also start a slideshow from an **On device** album; see [Can I start a slideshow from On device albums?](/photos/faq/albums-and-organization#album-slideshow-gallery-mode).
 
 ### When I scroll through photos on my phone, does Cast show the same photo on the TV? {#cast-phone-scrolling}
 

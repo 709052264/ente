@@ -3,18 +3,21 @@ resolver = "2"
 members = [
     "apps/cli",
     "apps/ensu/src-tauri",
+    "apps/space",
     "bindings/frb/auth",
     "bindings/frb/lib",
     "bindings/frb/locker",
     "bindings/frb/log",
     "bindings/frb/photos",
     "bindings/napi/photos",
+    "bindings/uniffi/accounts",
     "bindings/uniffi/auth-autofill",
     "bindings/uniffi/auth-watch",
     "bindings/uniffi/cast",
     "bindings/uniffi/ensu",
     "bindings/uniffi/log",
     "bindings/uniffi/notifications",
+    "bindings/uniffi/space",
     "bindings/wasm/auth",
     "bindings/wasm/cast",
     "bindings/wasm/ensu",
@@ -67,6 +70,7 @@ clap_complete = "4.6.11"
 dialoguer = { version = "0.12.0", default-features = false }
 dirs = "7.0.0"
 ente-accounts = { path = "crates/accounts" }
+ente-accounts-uniffi = { path = "bindings/uniffi/accounts" }
 ente-assets = { path = "crates/assets" }
 ente-auth = { path = "crates/auth" }
 ente-cast = { path = "crates/cast" }
@@ -90,6 +94,7 @@ ente-photobook = { path = "crates/photobook", default-features = false }
 ente-photos = { path = "crates/photos" }
 ente-photos-export = { path = "crates/photos-export" }
 ente-space = { path = "crates/space" }
+ente-space-native = { path = "apps/space" }
 ente-test-support = { path = "crates/test-support" }
 ente-uniffi-log = { path = "bindings/uniffi/log" }
 ente-vecdb = { path = "crates/vecdb" }
@@ -105,7 +110,7 @@ hex = "0.4.0"
 hkdf = "0.13.0"
 hmac = "0.13.0"
 icu_casemap = "2.2.0"
-image = "0.25.10"
+image = { version = "0.25.10", default-features = false }
 jpeg-encoder = "0.7.1"
 js-sys = "0.3.102"
 keyring = { version = "3.6.3", default-features = false }
@@ -120,8 +125,8 @@ ort-sys = { version = "=2.0.0-rc.15", default-features = false }
 quick-xml = "0.42.0"
 rayon = "1.12.0"
 regex = "1.13.1"
-reqwest = { version = "0.12.28", default-features = false }
-rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 same-file = "1.0.6"
 serde = { version = "1.0.229", features = ["derive"] }
 serde-wasm-bindgen = "0.6.5"

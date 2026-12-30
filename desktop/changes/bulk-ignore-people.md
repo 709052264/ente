@@ -1,1 +1,0 @@
-- You can now select and ignore multiple people at once in the People tab.

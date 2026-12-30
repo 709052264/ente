@@ -135,11 +135,11 @@ impl Signup {
         &self.token
     }
 
-    pub fn recovery_key(&self) -> Result<Option<String>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn public_key(&self) -> Option<&str> {
         self.keys
             .as_ref()
-            .map(|keys| get_recovery_key(&Key::try_from_slice(&keys.master_key)?, &keys.attributes))
-            .transpose()
+            .map(|keys| keys.attributes.public_key.as_str())
     }
 
     pub async fn finish(&self, client: &AccountsClient) -> Result<AuthenticatedAccount> {

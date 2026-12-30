@@ -46,6 +46,7 @@ import "package:photos/ui/components/bottom_action_bar/selection_action_sheet.da
 import 'package:photos/ui/components/buttons/button_widget.dart';
 import 'package:photos/ui/components/models/button_type.dart';
 import 'package:photos/ui/notification/toast.dart';
+import "package:photos/ui/sharing/share_components.dart";
 import "package:photos/ui/sharing/share_options_sheet.dart";
 import "package:photos/ui/tools/collage/collage_creator_page.dart";
 import "package:photos/ui/viewer/actions/suggest_delete_sheet.dart";
@@ -57,6 +58,7 @@ import 'package:photos/utils/delete_file_util.dart';
 import "package:photos/utils/dialog_util.dart";
 import 'package:photos/utils/magic_util.dart';
 import "package:photos/utils/share_util.dart";
+import "package:share_plus/share_plus.dart" show ShareResultStatus;
 
 class FileSelectionActionsWidget extends StatefulWidget {
   final GalleryType type;
@@ -143,8 +145,6 @@ class _FileSelectionActionsWidgetState
       return const SizedBox();
     }
     final ownedFilesCount = split.ownedByCurrentUser.length;
-    final ownedAndPendingUploadFilesCount =
-        ownedFilesCount + split.pendingUploads.length;
     final bool canRemoveOthersFiles = _canRemoveOthersFiles;
     final int removeCount =
         split.ownedByCurrentUser.length +
@@ -152,8 +152,6 @@ class _FileSelectionActionsWidgetState
 
     final bool anyOwnedFiles =
         split.pendingUploads.isNotEmpty || split.ownedByCurrentUser.isNotEmpty;
-    final bool allOwnedFiles =
-        ownedAndPendingUploadFilesCount > 0 && split.ownedByOtherUsers.isEmpty;
 
     final bool anyUploadedFiles = split.ownedByCurrentUser.isNotEmpty;
     final bool hasUploadedFileIDs = widget.selectedFiles.files.any(
@@ -225,7 +223,7 @@ class _FileSelectionActionsWidgetState
           SelectionSheetAction(
             labelText: context.strings.share,
             gridOrder: 0,
-            hugeIcon: HugeIcons.strokeRoundedShare08,
+            hugeIcon: sharePlatformHugeIcon,
             key: shareButtonKey,
             onTap: _shareSelectedFiles,
             onLongPress: flagService.shareOptions
@@ -354,7 +352,7 @@ class _FileSelectionActionsWidgetState
             labelText: context.strings.delete,
             gridOrder: 3,
             onTap: anyOwnedFiles ? _onDeleteClick : null,
-            shouldShow: allOwnedFiles,
+            shouldShow: anyOwnedFiles,
             isCritical: true,
           ),
         );
@@ -536,7 +534,7 @@ class _FileSelectionActionsWidgetState
       if (widget.type.showBulkEditTime()) {
         items.add(
           SelectionSheetAction(
-            shouldShow: widget.selectedFiles.files.every(
+            shouldShow: widget.selectedFiles.files.any(
               (element) => (element.ownerID == currentUserID),
             ),
             labelText: context.strings.editTime,
@@ -544,7 +542,8 @@ class _FileSelectionActionsWidgetState
             onTap: () async {
               final newDate = await showEditDateSheet(
                 context,
-                widget.selectedFiles.files,
+                split.ownedByCurrentUser,
+                skippedMessage: split.skippedFilesMessage(context.strings),
               );
               if (newDate != null) {
                 widget.selectedFiles.clearAll();
@@ -676,20 +675,16 @@ class _FileSelectionActionsWidgetState
   }
 
   Future<void> _moveFiles() async {
-    if (split.pendingUploads.isNotEmpty || split.ownedByOtherUsers.isNotEmpty) {
-      widget.selectedFiles.unSelectAll(
-        split.pendingUploads.toSet(),
-        skipNotify: true,
-      );
-      widget.selectedFiles.unSelectAll(
-        split.ownedByOtherUsers.toSet(),
-        skipNotify: true,
-      );
+    final skipped = split.skippedFilesMessage(context.strings);
+    final selectedFiles = widget.selectedFiles;
+    if (split.count != split.ownedByCurrentUser.length) {
+      selectedFiles.replaceSelection(split.ownedByCurrentUser.toSet());
     }
     await showCollectionActionSheet(
       context,
-      selectedFiles: widget.selectedFiles,
+      selectedFiles: selectedFiles,
       actionType: CollectionActionType.moveFiles,
+      skippedFilesMessage: skipped,
     );
   }
 
@@ -936,6 +931,7 @@ class _FileSelectionActionsWidgetState
       context,
       split.ownedByCurrentUser,
       archiveVisibility,
+      skippedMessage: split.skippedFilesMessage(context.strings),
     );
     widget.selectedFiles.clearAll();
   }
@@ -950,10 +946,14 @@ class _FileSelectionActionsWidgetState
   }
 
   Future<void> _onHideClick() async {
-    await CollectionsService.instance.hideFiles(
+    final skipped = split.skippedFilesMessage(context.strings);
+    final didHide = await CollectionsService.instance.hideFiles(
       context,
       split.ownedByCurrentUser,
     );
+    if (didHide && skipped.isNotEmpty && mounted) {
+      showToast(context, skipped);
+    }
     widget.selectedFiles.clearAll();
   }
 
@@ -986,13 +986,15 @@ class _FileSelectionActionsWidgetState
   }
 
   Future<void> _onSendLinkTapped() async {
-    if (split.ownedByCurrentUser.isEmpty) {
+    final filesToShare = split.ownedByCurrentUser;
+    if (filesToShare.isEmpty) {
       showShortToast(
         context,
         context.strings.canOnlyCreateLinkForFilesOwnedByYou,
       );
       return;
     }
+    final skipped = split.skippedFilesMessage(context.strings);
     final dialog = createProgressDialog(
       context,
       context.strings.creatingLink,
@@ -1004,7 +1006,7 @@ class _FileSelectionActionsWidgetState
       return;
     }
     _cachedCollectionForSharedLink ??= await collectionActions
-        .createSharedCollectionLink(context, split.ownedByCurrentUser);
+        .createSharedCollectionLink(context, filesToShare);
 
     if (!mounted) {
       await dialog.hide();
@@ -1016,8 +1018,11 @@ class _FileSelectionActionsWidgetState
     }
     await dialog.hide();
     if (!mounted) return;
-    await _sendLink();
+    final didShare = await _sendLink();
     if (!mounted) return;
+    if (didShare && skipped.isNotEmpty) {
+      showToast(context, skipped);
+    }
     widget.selectedFiles.clearAll();
     setState(() => {});
   }
@@ -1149,18 +1154,17 @@ class _FileSelectionActionsWidgetState
     }
   }
 
-  Future<void> _sendLink() async {
-    if (_cachedCollectionForSharedLink != null) {
-      final String url = CollectionsService.instance.getPublicUrl(
-        _cachedCollectionForSharedLink!,
-      );
-      unawaited(Clipboard.setData(ClipboardData(text: url)));
-      await shareLinkWithDescription(
-        url,
-        context: context,
-        key: sendLinkButtonKey,
-      );
-    }
+  Future<bool> _sendLink() async {
+    final collection = _cachedCollectionForSharedLink;
+    if (collection == null) return false;
+    final url = CollectionsService.instance.getPublicUrl(collection);
+    unawaited(Clipboard.setData(ClipboardData(text: url)));
+    final result = await shareLinkWithDescription(
+      url,
+      context: context,
+      key: sendLinkButtonKey,
+    );
+    return result.status == ShareResultStatus.success;
   }
 
   void _restore() {

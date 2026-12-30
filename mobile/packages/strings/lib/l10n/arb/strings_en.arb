@@ -48,6 +48,15 @@
   "@thenAndNow": {
     "description": "Title of a memory comparing two photos of the same scene taken years apart"
   },
+  "thenAndNowYearsApart": "{count, plural, one{{count} year apart} other{{count} years apart}}",
+  "@thenAndNowYearsApart": {
+    "description": "Time between the two photos in a Then & now memory",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "thenAndNowInPlace": "{place}, then & now",
   "@thenAndNowInPlace": {
     "description": "Title of a memory comparing two photos of the same scene in a city, taken years apart",
@@ -353,7 +362,7 @@
   },
   "appLockNotEnabled": "App lock not enabled",
   "appLockNotEnabledDescription": "Please enable app lock from Security > App lock",
-  "appLockOfflineModeWarning": "You have chosen to proceed without backups. If you forget your applock, you will be locked out from accessing your data.",
+  "appLockOfflineModeWarning": "Without an account, a forgotten app lock PIN or password cannot be reset.\n\nTurn on Local backup first, so you can restore your codes if you get locked out.",
   "apply": "Apply",
   "applyCodeTitle": "Apply code",
   "appstoreSubscription": "AppStore subscription",
@@ -412,6 +421,10 @@
   "@authenticationSuccessful": {
     "description": "Success message when authentication is successful"
   },
+  "authenticatorApp": "Authenticator app",
+  "@authenticatorApp": {
+    "description": "Settings row label for authenticator app two-factor authentication"
+  },
   "authenticatorCodesCount": "{count, plural, one{{formattedCount} authenticator code} other{{formattedCount} authenticator codes}}",
   "@authenticatorCodesCount": {
     "description": "Delete impact row for Auth data",
@@ -424,6 +437,10 @@
       }
     }
   },
+  "authStartupErrorMessage": "Ente Auth ran into an error while starting up. Please try again, or copy the error details and send them to support@ente.com if the problem continues.",
+  "authStartupErrorTitle": "Couldn't start Ente Auth",
+  "authStartupKeyringErrorMessage": "Ente Auth couldn't access your system keyring. Unlock or start your keyring service (such as GNOME Keyring or KWallet), or check whichever app provides your desktop secret service, then try again.",
+  "authStartupRetryFailed": "Still couldn't start. Please try again.",
   "authToChangeEmailVerificationSetting": "Please authenticate to change email verification",
   "authToChangeLockscreenSetting": "Please authenticate to change lockscreen setting",
   "authToChangeYourEmail": "Please authenticate to change your email",
@@ -431,7 +448,7 @@
   "authToConfigureTwofactorAuthentication": "Please authenticate to configure two-factor authentication",
   "authToExportCodes": "Please authenticate to export your codes",
   "authToInitiateAccountDeletion": "Unlock to delete your account",
-  "authToInitiateSignIn": "Please authenticate to initiate sign in for backup.",
+  "authToInitiateSignIn": "Authenticate to sign in and back up your codes",
   "authToManageLegacy": "Please authenticate to manage your trusted contacts",
   "authToManageLegacyKit": "Authenticate to manage legacy kits",
   "authToSetBackupPassword": "Authenticate to set backup password",
@@ -696,6 +713,7 @@
   "codeChangeLimitReached": "Sorry, you've reached the limit of code changes.",
   "codeCopiedToClipboard": "Code copied to clipboard",
   "codeIssuerHint": "Issuer",
+  "codesStayOnThisDevice": "Your codes stay only on this device",
   "collabLinkSectionDescription": "Let people add photos without an Ente account",
   "collaborator": "Collaborator",
   "collageLayout": "Layout",
@@ -838,6 +856,7 @@
     "description": "Button to copy email address to clipboard"
   },
   "copyEmbedHtml": "Copy embed HTML",
+  "copyErrorDetails": "Copy error details",
   "copyLink": "Copy link",
   "copyPageText": "Copy page text",
   "copyText": "Copy text",
@@ -1183,7 +1202,6 @@
       "albumName": {}
     }
   },
-  "disableTwofactor": "Disable two-factor",
   "disablingTwofactorAuthentication": "Disabling two-factor authentication...",
   "discardChanges": "Discard",
   "discardEditsQuestion": "Discard edits?",
@@ -2275,9 +2293,12 @@
   "@keep": {
     "description": "Tooltip for the button that keeps the current photo while reviewing old photos."
   },
-  "keepEnteOpenUntilVideoIsReady": "Keep Ente open until your video is ready",
   "keepOffline": "Keep offline",
   "keepPhotos": "Keep photos",
+  "keepTheAppOpenUntilVideoIsReady": "Keep the app open until your video is ready",
+  "@keepTheAppOpenUntilVideoIsReady": {
+    "description": "Shown under 'Creating your video' while a memory is being turned into a video to share. The video is made on the device, so the person needs to stay in the app until it is ready. 'The app' means Ente Photos."
+  },
   "kiloMeterUnit": "km",
   "lakeside": "Lakeside calm",
   "language": "Language",
@@ -2629,6 +2650,8 @@
   "@magic": {
     "description": "Section header for magic search results"
   },
+  "makeAPhotobook": "Make a photobook",
+  "makeYourBook": "Make your book",
   "manageDeviceStorage": "Manage device cache",
   "manageDeviceStorageDesc": "Review and clear local storage",
   "manageFamily": "Manage family",
@@ -3017,8 +3040,8 @@
   "offlineHomeSignupBannerAction": "Back up now",
   "offlineHomeSignupBannerDescription": "Encrypted backups across 2 locations to keep your memories safe.",
   "offlineHomeSignupBannerTitle": "Protect your memories forever",
-  "offlineKeyUnavailableMessage": "Ente Auth cannot access the key for your offline codes.",
-  "offlineModeWarning": "You have chosen to proceed without backups. Please take manual backups to make sure your codes are safe.",
+  "offlineKeyUnavailableMessage": "Ente Auth cannot access the key for the codes stored on this device.",
+  "offlineModeWarning": "Without an account, your codes are not backed up. If this device is lost, reset or replaced, they may be gone.\n\nTurn on Local backup in Settings and keep the backup file off this device.",
   "offlineNameFaceBannerSubtitle": "Sign up to tag them and easily find their photos later.",
   "offlineNameFaceBannerTitle": "Give this face a name",
   "offlineSettingsBannerDesc": "Zero-knowledge encryption means your memories stay yours.",
@@ -3068,6 +3091,7 @@
   "openFile": "Open file",
   "openInAnotherApp": "Open in another app",
   "openLink": "Open link",
+  "openLogsFolder": "Open logs folder",
   "openSettings": "Open settings",
   "openstreetmapContributors": "OpenStreetMap contributors",
   "optionalAsShortAsYouLike": "Optional, as short as you like...",
@@ -3109,6 +3133,10 @@
   "passKeyPendingVerification": "Verification is still pending",
   "@passKeyPendingVerification": {
     "description": "Message when passkey verification is pending"
+  },
+  "passkeys": "Passkeys",
+  "@passkeys": {
+    "description": "Settings row label for passkeys under two-factor authentication"
   },
   "password": "Password",
   "@password": {
@@ -3203,6 +3231,8 @@
     }
   },
   "pets": "Furry companions",
+  "photobookPreviewAddPhotos": "Add photos to preview your photobook",
+  "photobookPreviewCaption": "Your favorite moments, in a book",
   "photoGridSize": "Photo grid size",
   "photoLibraryAddPermissionRequired": "Ente needs permission to save photos and videos to Apple Photos. You can allow access in Settings.",
   "photoLibraryAddPermissionRestricted": "Photo Library access is restricted on this device.",
@@ -4431,8 +4461,8 @@
   "showQRAuthMessage": "Authenticate to show QR code",
   "showTextOnWidget": "Show text on widget",
   "shuffle": "Shuffle",
-  "sigInBackupReminder": "Ente will automatically backup codes after sign-in.\n\nWe still recommend exporting codes as an extra backup.",
-  "signInToBackup": "Sign in to backup your codes",
+  "sigInBackupReminder": "After you sign in, your codes move into your account and are backed up automatically.\n\nWe still recommend exporting a copy first.",
+  "signInToBackup": "Sign in to back up your codes",
   "signOutFromOtherDevices": "Sign out from other devices",
   "@signOutFromOtherDevices": {
     "description": "Sign out from other devices title"
@@ -4475,6 +4505,22 @@
   },
   "skip": "Skip",
   "skippedFiles": "Skipped files",
+  "skippedNotBackedUpItems": "{count, plural, one{{count} file not backed up yet was skipped.} other{{count} files not backed up yet were skipped.}}",
+  "@skippedNotBackedUpItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "skippedSharedItems": "{count, plural, one{{count} file shared with you was skipped.} other{{count} files shared with you were skipped.}}",
+  "@skippedSharedItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "sharedFilesSkipped": "Some shared files could not be read or had the same name. They were skipped.",
   "slideshow": "Slideshow",
   "slideshowSettings": "Slideshow settings",
@@ -4890,7 +4936,10 @@
   "@tryAgain": {
     "description": "Try again button label"
   },
-  "twofactor": "Two-factor",
+  "turnOffAuthenticatorAppQuestion": "Turn off authenticator app?",
+  "@turnOffAuthenticatorAppQuestion": {
+    "description": "Confirmation dialog title when turning off the authenticator app"
+  },
   "twofactorAuthenticationHasBeenDisabled": "Two-factor authentication has been disabled",
   "twofactorAuthenticationSuccessfullyReset": "Two-factor authentication successfully reset",
   "@twofactorAuthenticationSuccessfullyReset": {
@@ -5058,7 +5107,6 @@
   "usedSpace": "Used space",
   "usedYourCode": "used your code",
   "useMLToFindSimilarImages": "Remove items that look similar",
-  "useOffline": "Use without backups",
   "useRecoveryKey": "Use recovery key",
   "@useRecoveryKey": {
     "description": "Use recovery key button label"
@@ -5496,5 +5544,7 @@
     }
   },
   "notEnoughStorageTitle": "Not enough storage",
-  "notEnoughStorageBody": "You do not have enough free space on Ente to add new photos. Free up space or upgrade to keep adding."
+  "notEnoughStorageBody": "You do not have enough free space on Ente to add new photos. Free up space or upgrade to keep adding.",
+  "allowFullPhotoAccess": "Allow full photo access",
+  "backupPausedAllowFullPhotoAccess": "Backup is paused. Choose “Allow all” under Photos and videos permissions to resume."
 }

@@ -23,6 +23,8 @@ struct UniffiCrate<'a> {
 #[derive(Clone, Copy)]
 enum NativeTarget {
     All,
+    Accounts,
+    Space,
     Ensu,
     Cast,
 }
@@ -48,6 +50,8 @@ fn run() -> Result<(), DynError> {
         Some("native") => {
             let target = match args.next().as_deref() {
                 None => NativeTarget::All,
+                Some("accounts") => NativeTarget::Accounts,
+                Some("space") => NativeTarget::Space,
                 Some("ensu") => NativeTarget::Ensu,
                 Some("cast") => NativeTarget::Cast,
                 _ => return Err(usage_error()),
@@ -81,11 +85,50 @@ fn run() -> Result<(), DynError> {
 }
 
 fn usage_error() -> DynError {
-    "usage: cargo codegen <native [ensu|cast]|frb [auth|photos|locker]|napi>".into()
+    "usage: cargo codegen <native [accounts|space|ensu|cast]|frb [auth|photos|locker]|napi>".into()
 }
 
 fn generate_native(target: NativeTarget) -> Result<(), DynError> {
     let rust_root = rust_root()?;
+
+    if matches!(
+        target,
+        NativeTarget::All | NativeTarget::Accounts | NativeTarget::Space
+    ) {
+        let accounts = UniffiCrate {
+            crate_name: "accounts",
+            crate_dir: rust_root.join("bindings/uniffi/accounts"),
+        };
+        let package = "apple/packages/EnteAccounts";
+        let ffi = format!("{package}/Bindings/Generated");
+        generate_swift(&accounts, &ffi)?;
+        let swift = repo_root()?
+            .join(package)
+            .join("Sources/EnteAccounts/Generated");
+        write_generated_gitignore(&swift)?;
+        fs::rename(
+            repo_root()?.join(ffi).join("accounts.swift"),
+            swift.join("accounts.swift"),
+        )?;
+        generate_kotlin(
+            &accounts,
+            "android/packages/accounts-runtime/generated",
+            "io/ente/accounts/bindings/accounts.kt",
+        )?;
+    }
+
+    if matches!(target, NativeTarget::All | NativeTarget::Space) {
+        let space = UniffiCrate {
+            crate_name: "space",
+            crate_dir: rust_root.join("bindings/uniffi/space"),
+        };
+        generate_swift(&space, "apple/apps/space/App/Generated")?;
+        generate_kotlin(
+            &space,
+            "android/apps/space/generated",
+            "io/ente/space/bindings/space.kt",
+        )?;
+    }
 
     if matches!(target, NativeTarget::All | NativeTarget::Ensu) {
         let ensu = UniffiCrate {
@@ -564,6 +607,9 @@ fn sanitize_generated_swift_bindings(swift_file: &Path, crate_name: &str) -> Res
             }
         } else {
             rewritten.push_str(segment);
+            if crate_name == "space" && line == "import Foundation" {
+                rewritten.push_str("import EnteAccounts\n");
+            }
         }
     }
 

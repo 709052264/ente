@@ -81,6 +81,7 @@ class _MemoryShareSelectionSheetState
       : _items[widget.initialIndex];
 
   bool get _canShareVideo => flagService.memoryVideoExportEnabled;
+  bool get _usesPreviewLayout => _canShareVideo || widget.collage != null;
   bool get _includeCollage =>
       _poster != null && _selectedFiles.files.contains(_poster);
   bool get _hasSelection => _selectedFiles.files.isNotEmpty;
@@ -88,9 +89,7 @@ class _MemoryShareSelectionSheetState
 
   bool get _compact {
     final size = MediaQuery.sizeOf(context);
-    return widget.collage != null &&
-        size.width > size.height &&
-        size.height < 560;
+    return _usesPreviewLayout && size.width > size.height && size.height < 560;
   }
 
   bool get _areAllSelected => _items.every(_selectedFiles.isFileSelected);
@@ -102,9 +101,8 @@ class _MemoryShareSelectionSheetState
   @override
   void initState() {
     super.initState();
-    final file = _fileToReveal;
     _selectedFiles
-      ..selectAll(file == null ? _files.toSet() : {file})
+      ..selectAll(_items.toSet())
       ..addListener(_onSelectionChanged);
   }
 
@@ -208,7 +206,7 @@ class _MemoryShareSelectionSheetState
         footer: const SizedBox.shrink(),
       ),
     );
-    if (_poster == null) return grid;
+    if (!_usesPreviewLayout) return grid;
     return LayoutBuilder(
       builder: (context, constraints) {
         final media = MediaQuery.of(context);
@@ -403,22 +401,24 @@ class _MemoryShareSheetDivider extends StatelessWidget {
     final colors = context.componentColors;
     final line = colors.strokeDark;
     final fadedLine = line.withValues(alpha: 0);
-    return Row(
-      children: [
-        Expanded(child: _buildLine([fadedLine, line])),
-        Flexible(
-          flex: 2,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
-            child: Text(
-              context.strings.orShare,
-              textAlign: TextAlign.center,
-              style: TextStyles.body.copyWith(color: colors.textLight),
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        children: [
+          Expanded(child: _buildLine([fadedLine, line])),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth / 2),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+              child: Text(
+                context.strings.orShare,
+                textAlign: TextAlign.center,
+                style: TextStyles.body.copyWith(color: colors.textLight),
+              ),
             ),
           ),
-        ),
-        Expanded(child: _buildLine([line, fadedLine])),
-      ],
+          Expanded(child: _buildLine([line, fadedLine])),
+        ],
+      ),
     );
   }
 

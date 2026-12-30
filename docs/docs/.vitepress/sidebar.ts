@@ -16,10 +16,6 @@ export const sidebar = [
                     },
                     { text: "Sign up", link: "/photos/getting-started/signup" },
                     {
-                        text: "Gallery mode",
-                        link: "/photos/getting-started/gallery-mode",
-                    },
-                    {
                         text: "Migration",
                         link: "/photos/getting-started/migration",
                     },
@@ -291,10 +287,6 @@ export const sidebar = [
                         link: "/photos/faq/account-creation",
                     },
                     {
-                        text: "Gallery Mode",
-                        link: "/photos/faq/gallery-mode",
-                    },
-                    {
                         text: "Advanced Features",
                         link: "/photos/faq/advanced-features",
                     },
@@ -348,7 +340,7 @@ export const sidebar = [
                 items: [
                     { text: "Overview", link: "/auth/features/" },
                     {
-                        text: "Offline mode",
+                        text: "Use without an account",
                         link: "/auth/features/offline-mode",
                     },
                 ],
@@ -401,7 +393,7 @@ export const sidebar = [
                 collapsed: true,
                 items: [
                     {
-                        text: "Offline codes unavailable",
+                        text: "Unable to access your codes",
                         link: "/auth/troubleshooting/offline-codes-unavailable",
                     },
                     {

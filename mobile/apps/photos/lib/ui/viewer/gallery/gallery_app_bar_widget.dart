@@ -45,6 +45,7 @@ import 'package:photos/ui/sharing/album_participants_page.dart';
 import "package:photos/ui/sharing/manage_links_widget.dart";
 import 'package:photos/ui/sharing/moderation/review_uploads_page.dart';
 import 'package:photos/ui/sharing/share_collection_page.dart';
+import "package:photos/ui/sharing/share_components.dart";
 import 'package:photos/ui/tools/free_space_page.dart';
 import "package:photos/ui/viewer/album_slideshow/album_slideshow.dart";
 import "package:photos/ui/viewer/file/detail_page.dart";
@@ -55,9 +56,13 @@ import "package:photos/ui/viewer/gallery/gallery_app_bar_config.dart";
 import "package:photos/ui/viewer/gallery/hooks/add_photos_sheet.dart";
 import "package:photos/ui/viewer/gallery/hooks/album_sort_sheet.dart";
 import "package:photos/ui/viewer/gallery/hooks/edit_album_details_sheet.dart";
+import "package:photos/ui/viewer/gallery/state/gallery_context_state.dart";
+import "package:photos/ui/viewer/gallery/state/gallery_files_inherited_widget.dart";
 import "package:photos/ui/viewer/gallery/state/inherited_search_filter_data.dart";
 import "package:photos/ui/viewer/hierarchical_search/app_bar_filter_chips.dart";
 import "package:photos/ui/viewer/location/edit_location_sheet.dart";
+import "package:photos/ui/viewer/photobook/photobook_button_stars.dart";
+import "package:photos/ui/viewer/photobook/photobook_sheet.dart";
 import 'package:photos/utils/dialog_util.dart';
 import "package:photos/utils/file_sort_util.dart";
 import 'package:photos/utils/magic_util.dart';
@@ -254,6 +259,7 @@ enum AlbumPopupAction {
   editLocation,
   deleteLocation,
   galleryGuestView,
+  makePhotobook,
 }
 
 class _GalleryAppBarWidgetState extends State<GalleryAppBarWidget> {
@@ -390,6 +396,35 @@ class _GalleryAppBarWidgetState extends State<GalleryAppBarWidget> {
     );
   }
 
+  VoidCallback? _photobookAction(BuildContext context) {
+    final collection = widget.collection;
+    if (!flagService.photobook ||
+        collection == null ||
+        (galleryType != GalleryType.ownedCollection &&
+            galleryType != GalleryType.sharedCollection &&
+            galleryType != GalleryType.favorite) ||
+        collection.isHidden() ||
+        collection.isArchived() ||
+        GalleryContextState.of(context)?.allFilesLoaded != true) {
+      return null;
+    }
+    final origin = endpointConfig.photobookOrigin;
+    if (origin == null) return null;
+    final files = GalleryFilesState.of(context).galleryFiles;
+    if (files.isEmpty) return null;
+    return () {
+      if (!localSettings.hasOpenedPhotobook) {
+        unawaited(localSettings.markPhotobookOpened());
+        setState(() {});
+      }
+      unawaited(showPhotobookSheet(context, collection, origin, files));
+    };
+  }
+
+  Widget _photobookButton(Widget button) => localSettings.hasOpenedPhotobook
+      ? button
+      : PhotobookButtonStars(child: button);
+
   Widget _albumCoverAppBar({PreferredSizeWidget? bottom}) {
     final strings = context.strings;
     return AlbumCoverAppBar(
@@ -420,6 +455,14 @@ class _GalleryAppBarWidgetState extends State<GalleryAppBarWidget> {
               icon: HugeIcons.strokeRoundedMapsLocation02,
               tooltip: strings.map,
               onTap: showOnMap,
+            ),
+          if (_photobookAction(context) case final open?)
+            _photobookButton(
+              AlbumCoverActionButton(
+                icon: HugeIcons.strokeRoundedBookOpen01,
+                tooltip: strings.makeAPhotobook,
+                onTap: open,
+              ),
             ),
         ],
       ],
@@ -676,6 +719,22 @@ class _GalleryAppBarWidgetState extends State<GalleryAppBarWidget> {
     final int userId = Configuration.instance.getUserID()!;
     isQuickLink = widget.collection?.isQuickLinkCollection() ?? false;
     final collection = widget.collection;
+    final openPhotobook = _photobookAction(context);
+    if (!onCover && openPhotobook != null) {
+      actions.add(
+        _photobookButton(
+          IconButtonComponent(
+            tooltip: strings.makeAPhotobook,
+            icon: const HugeIcon(icon: HugeIcons.strokeRoundedBookOpen01),
+            variant: iconButtonVariant,
+            size: 36,
+            iconSize: IconSizes.small,
+            shouldSurfaceExecutionStates: false,
+            onTap: openPhotobook,
+          ),
+        ),
+      );
+    }
     if (collection != null &&
         (collection.isOwner(userId) || collection.isAdmin(userId)) &&
         collection.publicURLs.any((url) => url.requireApproval)) {
@@ -720,7 +779,7 @@ class _GalleryAppBarWidgetState extends State<GalleryAppBarWidget> {
           icon: HugeIcon(
             icon: isQuickLink && (widget.collection!.hasLink)
                 ? HugeIcons.strokeRoundedLink02
-                : HugeIcons.strokeRoundedShare08,
+                : sharePlatformHugeIcon,
             color: foregroundColor,
           ),
           variant: iconButtonVariant,
@@ -763,6 +822,7 @@ class _GalleryAppBarWidgetState extends State<GalleryAppBarWidget> {
           isArchived: isArchived,
           isHidden: isHidden,
           onCover: onCover,
+          canMakePhotobook: openPhotobook != null,
         ),
         onSelected: (AlbumPopupAction value) async {
           if (value == AlbumPopupAction.editDetails) {
@@ -859,6 +919,8 @@ class _GalleryAppBarWidgetState extends State<GalleryAppBarWidget> {
             await deleteLocation();
           } else if (value == AlbumPopupAction.galleryGuestView) {
             await _onGalleryGuestViewClick();
+          } else if (value == AlbumPopupAction.makePhotobook) {
+            openPhotobook?.call();
           } else {
             showToast(context, context.strings.somethingWentWrong);
           }
@@ -905,6 +967,7 @@ class _GalleryAppBarWidgetState extends State<GalleryAppBarWidget> {
     required bool isArchived,
     required bool isHidden,
     required bool onCover,
+    required bool canMakePhotobook,
   }) async {
     final warningColor = context.componentColors.warning;
     final canAutoAdd =
@@ -1148,6 +1211,15 @@ class _GalleryAppBarWidgetState extends State<GalleryAppBarWidget> {
             icon: onCover
                 ? HugeIcons.strokeRoundedDownload04
                 : HugeIcons.strokeRoundedDownload01,
+            size: IconSizes.small,
+          ),
+        ),
+      if (canMakePhotobook)
+        _menuOption(
+          AlbumPopupAction.makePhotobook,
+          strings.makeAPhotobook,
+          const HugeIcon(
+            icon: HugeIcons.strokeRoundedBookOpen01,
             size: IconSizes.small,
           ),
         ),

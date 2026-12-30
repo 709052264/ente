@@ -109,7 +109,7 @@ export const WhatsNew: React.FC<WhatsNewProps> = ({ open, onClose }) => {
                         fontWeight: 600,
                     }}
                 >
-                    {ut("What’s new in Ente Photos 2.0")}
+                    {ut("What’s new")}
                 </Typography>
             </DialogTitle>
             <DialogContent sx={{ p: 0, pr: 2 }}>
@@ -142,21 +142,21 @@ const ChangelogContent: React.FC = () => {
     return (
         <Stack sx={{ gap: 2 }}>
             <UpdateEntry
-                title={ut("A fresh look")}
+                title={ut("Review guest uploads")}
                 description={ut(
-                    "We’ve redesigned the app, from the gallery to Settings. The new collapsible navigation rail makes it easier to move around your library.",
+                    "You can now require approval for photos and videos uploaded through public album links. Choose what gets added to your album.",
                 )}
             />
             <UpdateEntry
-                title={ut("Feed and Places")}
+                title={ut("Better Apple Photos imports")}
                 description={ut(
-                    "Catch up on shared photos, likes, and comments in Feed. Search for a location in Places or explore the map to see photos taken there.",
+                    "Import your Apple Photos library with XMP sidecars to preserve dates, locations, and captions.",
                 )}
             />
             <UpdateEntry
-                title={ut("Easier to find, edit, and download")}
+                title={ut("And more")}
                 description={ut(
-                    "Jump to a date with the new date scrubber. Try the redesigned search and photo editing presets, keep track of your downloads, and so much more.",
+                    "Bulk ignore in People, lower memory use, and post-quantum encryption for sharing.",
                 )}
             />
         </Stack>
