@@ -1,6 +1,9 @@
 name: Build Ente Photos (arm64) - F_Droid
 
 on:
+  # every Monday 03:17 UTC: build the newest upstream with the patches applied
+  schedule:
+    - cron: "17 3 * * 1"
   workflow_dispatch:
     inputs:
       flavor:
@@ -10,6 +13,10 @@ on:
         options:
           - fdroid
           - independent
+      upstream_ref:
+        description: "Upstream branch or tag to build (e.g. main, or a release tag)"
+        type: string
+        default: main
       publish_release:
         description: "Publish the signed APK as a GitHub Release"
         type: boolean
@@ -27,35 +34,59 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-photos
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
-      FLAVOR: ${{ inputs.flavor }}
+      UPSTREAM_REPO: ente-io/ente
+      # `inputs` is empty on scheduled runs, so every value needs a default here
+      UPSTREAM_REF: ${{ inputs.upstream_ref || 'main' }}
+      FLAVOR: ${{ inputs.flavor || 'fdroid' }}
+      PUBLISH_RELEASE: ${{ github.event_name == 'schedule' && 'true' || format('{0}', inputs.publish_release) }}
+      APPLY_TOKEN_PATCH: ${{ github.event_name == 'schedule' && 'true' || format('{0}', inputs.apply_token_patch) }}
+      APPLY_UI_CLEANUP: ${{ github.event_name == 'schedule' && 'true' || format('{0}', inputs.apply_ui_cleanup) }}
     defaults:
       run:
         working-directory: mobile/apps/photos
     steps:
-      - uses: actions/checkout@v4
+      # The fork is never synced or modified: the build checks out the latest upstream
+      # directly and applies the patches from this fork on top of it, on every build.
+      - name: Check out upstream Ente
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.UPSTREAM_REPO }}
+          ref: ${{ env.UPSTREAM_REF }}
+          path: .
+
+      # Only .github/ of the fork is needed (workflow files and .github/patches/).
+      # Checked out AFTER upstream into its own folder so upstream's checkout cannot clean it.
+      - name: Check out this fork (patches only)
+        uses: actions/checkout@v4
+        with:
+          path: _fork
+          sparse-checkout: .github
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      # The fork stays identical to upstream: the patch is applied to a fresh checkout on every
-      # build, so syncing with upstream never conflicts. If upstream restructures one of the
-      # patched spots, this step fails within seconds and says which file to look at.
+      # If upstream restructured one of the patched spots, these steps fail within seconds
+      # and say which file to look at. Nothing is built from a half-patched tree.
       - name: Apply service-token patch
-        if: inputs.apply_token_patch
+        if: env.APPLY_TOKEN_PATCH == 'true'
         working-directory: .
-        run: python3 .github/patches/apply_cf_token_patch.py "$GITHUB_WORKSPACE"
+        run: python3 _fork/.github/patches/apply_cf_token_patch.py "$GITHUB_WORKSPACE"
 
       - name: Apply UI cleanup patch
-        if: inputs.apply_ui_cleanup
+        if: env.APPLY_UI_CLEANUP == 'true'
         working-directory: .
-        run: python3 .github/patches/apply_ui_cleanup_patch.py "$GITHUB_WORKSPACE"
+        run: python3 _fork/.github/patches/apply_ui_cleanup_patch.py "$GITHUB_WORKSPACE"
 
       # Fail within a minute if the signing secrets are wrong, instead of after a 20 minute build.
       - name: Decode keystore and validate signing secrets
@@ -73,17 +104,31 @@ jobs:
             fi
           done
           [ "$missing" = 0 ] || exit 1
+          # Gradle needs ASCII-only passwords
+          for v in STORE_PASS KEY_PASS KEY_ALIAS_VALUE; do
+            if printf '%s' "${!v}" | LC_ALL=C grep -q '[^ -~]'; then
+              echo "::error::$v contains a non-ASCII or invisible character; retype the secret by hand"
+              exit 1
+            fi
+          done
           # tolerate line-wrapped base64 and stray quotes / CRs from copy-paste
           printf '%s' "$SIGNING_KEY_B64" | tr -d '\r\n" ' | base64 -d > "$RUNNER_TEMP/release.jks"
           ls -l "$RUNNER_TEMP/release.jks"
           keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$STORE_PASS" -alias "$KEY_ALIAS_VALUE"
+          # prove the KEY password really opens the key (keytool -list only checks the store password)
+          keytool -importkeystore \
+            -srckeystore "$RUNNER_TEMP/release.jks" -srcstorepass "$STORE_PASS" \
+            -srcalias "$KEY_ALIAS_VALUE" -srckeypass "$KEY_PASS" \
+            -destkeystore "$RUNNER_TEMP/check.p12" -deststoretype PKCS12 \
+            -deststorepass "$STORE_PASS" -destkeypass "$STORE_PASS" -noprompt
+          rm -f "$RUNNER_TEMP/check.p12"
 
-      # Official local action: installs the Flutter version pinned by the repo
+      # Official local action (from the upstream tree): installs the Flutter version pinned by the repo
       - name: Install Flutter
         uses: ./.github/actions/setup-flutter
 
       - name: Install ripgrep (needed by the F-Droid prepare script)
-        if: inputs.flavor == 'fdroid'
+        if: env.FLAVOR == 'fdroid'
         run: sudo apt-get update && sudo apt-get install -y ripgrep
 
       - name: Free runner disk space
@@ -92,7 +137,7 @@ jobs:
       # Official script: removes Firebase / in-app-purchase deps, google-services and the
       # Play install referrer, and applies the F-Droid overlay. Must run before pub get, once.
       - name: Prepare F-Droid source
-        if: inputs.flavor == 'fdroid'
+        if: env.FLAVOR == 'fdroid'
         run: bash scripts/prepare_fdroid_source.sh
 
       # Not --enforce-lockfile: the prepare script and any added dependencies change the lock
@@ -139,6 +184,7 @@ jobs:
 
           VERSION=$(grep -m1 '^version:' pubspec.yaml | sed -E 's/^version:[[:space:]]*//; s/\+.*//')
           [ -n "$VERSION" ] || VERSION=unknown
+          UPSTREAM_SHA=$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)
           OUT_DIR="$RUNNER_TEMP/out"
           mkdir -p "$OUT_DIR"
           NAME="ente-photos-${FLAVOR}-arm64-v${VERSION}-r${GITHUB_RUN_NUMBER}.apk"
@@ -149,30 +195,33 @@ jobs:
             echo "sha_path=$OUT_DIR/$NAME.sha256"
             echo "name=$NAME"
             echo "version=$VERSION"
+            echo "upstream_sha=$UPSTREAM_SHA"
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ente-photos-${{ inputs.flavor }}-arm64
+          name: ente-photos-${{ env.FLAVOR }}-arm64
           path: |
             ${{ steps.apk.outputs.path }}
             ${{ steps.apk.outputs.sha_path }}
           retention-days: 30
 
       - name: Publish GitHub Release
-        if: inputs.publish_release
+        if: env.PUBLISH_RELEASE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.apk.outputs.version }}
           APK_PATH: ${{ steps.apk.outputs.path }}
           SHA_PATH: ${{ steps.apk.outputs.sha_path }}
+          UPSTREAM_SHA: ${{ steps.apk.outputs.upstream_sha }}
         run: |
           TAG="photos-v${VERSION}-${FLAVOR}-arm64-r${GITHUB_RUN_NUMBER}"
           cat > "$RUNNER_TEMP/notes.md" <<EOF
           Ente Photos ${VERSION}, flavor \`${FLAVOR}\`, arm64 only.
 
-          - Built from commit ${GITHUB_SHA}
-          - Signed with this fork's own release key (not Ente's), so it installs next to the official apps and cannot update them.
+          - Upstream: ${UPSTREAM_REPO}@${UPSTREAM_REF}, commit ${UPSTREAM_SHA}
+          - Patches from this fork, commit ${GITHUB_SHA}
+          - Signed with this fork's own release key (not Ente's), so it cannot update (or be updated by) the official build of the same package.
           - SHA-256 is attached as a separate file.
           EOF
           gh release create "$TAG" "$APK_PATH" "$SHA_PATH" \

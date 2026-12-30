@@ -1,0 +1,62 @@
+name: Sync fork with upstream (optional)
+
+# Keeps the fork's default branch in step with upstream by MERGING upstream into it.
+# Your own commits (workflows, .github/patches/) are never rewritten and nothing is
+# force-pushed. The weekly build does NOT depend on this: it checks out upstream directly.
+# Use this only if you also want the fork's code (Codespaces, grep) to match upstream.
+
+on:
+  schedule:
+    - cron: "17 2 * * 1" # Monday 02:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the fork
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # A personal access token is required: the built-in GITHUB_TOKEN can never push
+          # changes to files under .github/workflows/, and upstream changes them often.
+          # Create a fine-grained token limited to this repository with
+          # "Contents: read and write" and "Workflows: read and write", and store it as
+          # the repository secret SYNC_PAT.
+          token: ${{ secrets.SYNC_PAT }}
+
+      - name: Merge upstream into the default branch
+        env:
+          UPSTREAM_REPO: ente-io/ente
+          UPSTREAM_BRANCH: main
+          BRANCH: ${{ github.event.repository.default_branch }}
+          SYNC_PAT: ${{ secrets.SYNC_PAT }}
+        run: |
+          set -euo pipefail
+          [ -n "$SYNC_PAT" ] || { echo "::error::the repository secret SYNC_PAT is missing"; exit 1; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch --no-tags upstream "${UPSTREAM_BRANCH}:refs/remotes/upstream/${UPSTREAM_BRANCH}"
+          git checkout "$BRANCH"
+          UP_SHA=$(git rev-parse "upstream/${UPSTREAM_BRANCH}")
+          if git merge-base --is-ancestor "$UP_SHA" HEAD; then
+            echo "Already up to date with ${UPSTREAM_REPO}@${UP_SHA:0:12}"
+            exit 0
+          fi
+          # [skip ci] keeps upstream's own push/PR workflows from running in the fork
+          if ! git merge --no-ff --no-edit \
+               -m "Merge upstream ${UPSTREAM_REPO}@${UP_SHA:0:12} [skip ci]" "$UP_SHA"; then
+            git merge --abort
+            echo "::error::Merge conflict with upstream. Resolve it once by hand (git merge upstream/${UPSTREAM_BRANCH}); this job will not force anything."
+            exit 1
+          fi
+          git push origin "HEAD:${BRANCH}"
+          echo "Merged ${UPSTREAM_REPO}@${UP_SHA:0:12}"
